@@ -12,6 +12,7 @@
 import { Hono } from 'hono'
 import type { ArmazenamentoArquivo } from '@ind/core'
 import { documentos } from './documentos.ts'
+import { responderFalha } from './falhas.ts'
 import { paginas } from './paginas.ts'
 import { type Ambiente, PAGINA_PADRAO, portao } from './portao.ts'
 import { type Dependencias as DependenciasSessao, rotasSessao } from './rotas-sessao.ts'
@@ -29,6 +30,10 @@ type Dependencias = DependenciasSessao & { arquivos: ArmazenamentoArquivo }
 
 export function montarRotas(app: Hono<Ambiente>, deps: Dependencias): Hono<Ambiente> {
   app.use('*', portao(deps.auth))
+
+  // O que subir sem tratamento vira frase (regra do banco violada, banco fora do ar) ou, no
+  // que nao tem traducao, um codigo que tambem vai para o log. Ver `falhas.ts`.
+  app.onError(responderFalha)
 
   // 200 com corpo fixo. Sem consulta ao banco: quem responde aqui e o processo, e
   // misturar as duas perguntas faz o health mentir sobre qual das duas caiu.
