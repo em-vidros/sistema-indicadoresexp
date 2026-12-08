@@ -17,7 +17,7 @@
 import { ISSUER_SENHA, PROVEDOR_SENHA, type Auth, type Hasher, hasherDe } from '@ind/auth'
 import { type Db, aceitarConvite, emailDe, lerConvite, sessaoDoUsuario } from '@ind/db'
 import { type Context, Hono } from 'hono'
-import { getConnInfo } from 'hono/bun'
+import { getConnInfo } from '@hono/bun'
 import { z } from 'zod'
 import type { Ambiente } from './portao.ts'
 
