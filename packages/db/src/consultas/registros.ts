@@ -912,6 +912,8 @@ export type ViagemProvavel = {
   /** Cabem as paradas deste abastecimento (no maximo 3 por viagem). */
   cabe: boolean
   mesma_rota: boolean
+  /** A viagem e do mesmo veiculo do abastecimento. */
+  mesma_placa: boolean
   /** A data do abastecimento cai entre a saida e a chegada da viagem. */
   dentro_do_periodo: boolean
   /** 0 quando esta dentro do periodo; senao, os dias ate a saida ou a chegada, o que estiver mais perto. */
@@ -1023,6 +1025,7 @@ export async function listarViagensProvaveis(
       paradas_na_viagem: paradasNaViagem,
       cabe: paradasNaViagem + avulso.paradas.length <= MAXIMO_DE_PARADAS_NA_VIAGEM,
       mesma_rota: avulso.rotaId !== null && avulso.rotaId === v.rotaId,
+      mesma_placa: true,
       dentro_do_periodo: dentro,
       dias_de_distancia: dentro ? 0 : Math.max(antesDaSaida, depoisDaChegada, 0),
     })
@@ -1035,6 +1038,89 @@ export async function listarViagensProvaveis(
       b.data_saida.localeCompare(a.data_saida)
     )
     .slice(0, 10)
+}
+
+/**
+ * As viagens para a pessoa ESCOLHER quando a sugestao nao serve. A sugestao so olha as datas
+ * perto do abastecimento, e quem abastece de vez em quando (a Imperatriz) tem abastecimento
+ * longe de qualquer viagem, ou que serviu varias. Aqui vale qualquer data: as 40 viagens mais
+ * recentes da base (da mesma placa, a menos que peca todas), com busca por rota, motorista,
+ * placa ou data. O sistema nao julga se faz sentido; mostra o que a pessoa precisa para decidir.
+ */
+export async function listarViagensParaEscolher(
+  db: Leitor,
+  usuarioId: string,
+  abastecimentoId: string,
+  filtro: { todasAsPlacas?: boolean; busca?: string } = {},
+): Promise<ViagemProvavel[]> {
+  const avulso = await lerAvulso(db, abastecimentoId)
+  const bases = await basesDoUsuario(db, usuarioId)
+  if (!bases.some((item) => item.id === avulso.baseId)) throw new RegistroInvalido('operação não permitida', true)
+
+  const condicoes = [eq(viagem.baseId, avulso.baseId), isNull(viagem.apagadoEm)]
+  if (!filtro.todasAsPlacas) condicoes.push(eq(viagem.veiculoId, avulso.veiculoId))
+  const lidas = await db
+    .select({
+      id: viagem.id,
+      dataSaida: viagem.dataSaida,
+      dataChegada: viagem.dataChegada,
+      rotaId: viagem.rotaId,
+      rota: rota.nome,
+      motorista: colaborador.nome,
+      placa: veiculo.placa,
+      veiculoId: viagem.veiculoId,
+    })
+    .from(viagem)
+    .innerJoin(rota, eq(rota.id, viagem.rotaId))
+    .innerJoin(colaborador, eq(colaborador.id, viagem.motoristaId))
+    .innerJoin(veiculo, eq(veiculo.id, viagem.veiculoId))
+    .where(and(...condicoes))
+    .orderBy(desc(viagem.dataSaida), desc(viagem.id))
+    .limit(300)
+
+  const alvo = (filtro.busca ?? '').trim().toLowerCase()
+  const viagens = lidas
+    .filter((v) => {
+      if (alvo === '') return true
+      const [, mes, dia] = v.dataSaida.split('-')
+      return `${v.rota} ${v.motorista} ${v.placa} ${dia}/${mes}`.toLowerCase().includes(alvo)
+    })
+    .slice(0, 40)
+  if (viagens.length === 0) return []
+
+  const doAbastecimento = await db
+    .select({ viagemId: abastecimento.viagemId, paradaId: abastecimentoParada.id })
+    .from(abastecimento)
+    .innerJoin(abastecimentoParada, eq(abastecimentoParada.abastecimentoId, abastecimento.id))
+    .where(and(inArray(abastecimento.viagemId, viagens.map((v) => v.id)), isNull(abastecimento.apagadoEm)))
+  const paradasPorViagem = new Map<string, number>()
+  for (const linha of doAbastecimento) {
+    if (linha.viagemId === null) continue
+    paradasPorViagem.set(linha.viagemId, (paradasPorViagem.get(linha.viagemId) ?? 0) + 1)
+  }
+
+  return viagens.map((v) => {
+    const fim = v.dataChegada ?? v.dataSaida
+    const antesDaSaida = diasEntre(v.dataSaida, avulso.data)
+    const depoisDaChegada = diasEntre(avulso.data, fim)
+    const dentro = antesDaSaida <= 0 && depoisDaChegada <= 0
+    const paradasNaViagem = paradasPorViagem.get(v.id) ?? 0
+    return {
+      id: v.id,
+      data_saida: v.dataSaida,
+      data_chegada: v.dataChegada,
+      rota: v.rota,
+      motorista: v.motorista,
+      veiculo: v.placa,
+      paradas_na_viagem: paradasNaViagem,
+      cabe: paradasNaViagem + avulso.paradas.length <= MAXIMO_DE_PARADAS_NA_VIAGEM,
+      mesma_rota: avulso.rotaId !== null && avulso.rotaId === v.rotaId,
+      mesma_placa: v.veiculoId === avulso.veiculoId,
+      dentro_do_periodo: dentro,
+      // Aqui a distancia pode ser grande; e so uma informacao, nao um corte.
+      dias_de_distancia: dentro ? 0 : Math.max(antesDaSaida, depoisDaChegada, 0),
+    }
+  })
 }
 
 /**
@@ -1054,6 +1140,8 @@ export async function vincularAbastecimentoAViagem(
   usuarioId: string,
   abastecimentoId: string,
   viagemId: string,
+  /** Confirmacao explicita para ligar a viagem de OUTRO veiculo (placa digitada errada, por exemplo). */
+  permitirOutraPlaca = false,
 ): Promise<{ viagem_id: string; combustivel: number; paradas_na_viagem: number }> {
   return await db.transaction(async (tx) => {
     const avulso = await lerAvulso(tx, abastecimentoId)
@@ -1071,7 +1159,7 @@ export async function vincularAbastecimentoAViagem(
       .where(eq(viagem.id, viagemId))
     if (!alvo || alvo.apagadoEm !== null) throw new RegistroAusente()
     if (alvo.baseId !== avulso.baseId) throw new RegistroInvalido('O abastecimento e a viagem são de bases diferentes.')
-    if (alvo.veiculoId !== avulso.veiculoId) {
+    if (alvo.veiculoId !== avulso.veiculoId && !permitirOutraPlaca) {
       throw new RegistroInvalido('A placa do abastecimento é diferente da placa da viagem.')
     }
 
@@ -1163,5 +1251,46 @@ export async function vincularAbastecimentoAViagem(
       })
     }
     return { viagem_id: viagemId, combustivel, paradas_na_viagem: paradasNaViagem }
+  })
+}
+
+/**
+ * Define (ou tira) a rota de um abastecimento que nao esta ligado a uma viagem.
+ *
+ * O abastecimento avulso nasce com a rota opcional, e muita gente o lanca "sem rota". Aqui a
+ * pessoa escolhe depois uma das rotas da base dele. A rota tem que ser da mesma base. Quem esta
+ * ligado a uma viagem usa a rota dela, e por isso e recusado: para mudar, muda-se a viagem.
+ * Fica uma linha em atividades com a rota antes e depois.
+ */
+export async function definirRotaDoAbastecimento(
+  db: Db,
+  usuarioId: string,
+  abastecimentoId: string,
+  rotaId: string | null,
+): Promise<{ id: string; rota: string | null }> {
+  return await db.transaction(async (tx) => {
+    const avulso = await lerAvulso(tx, abastecimentoId)
+    let nomeDaRota: string | null = null
+    if (rotaId !== null) {
+      const [escolhida] = await tx
+        .select({ nome: rota.nome, baseId: rota.baseId, ativo: rota.ativo })
+        .from(rota)
+        .where(eq(rota.id, rotaId))
+      if (!escolhida) throw new RegistroInvalido('Rota inexistente.')
+      if (escolhida.baseId !== avulso.baseId) {
+        throw new RegistroInvalido('A rota é de outra base: escolha uma rota da mesma base do abastecimento.')
+      }
+      if (!escolhida.ativo) throw new RegistroInvalido('Esta rota está desativada.')
+      nomeDaRota = escolhida.nome
+    }
+    await contextoPermitido(tx, usuarioId, avulso.baseNome, 'abastecimento', avulso.data)
+
+    const antes = await descreverRegistro(tx, 'abastecimento', abastecimentoId)
+    await tx
+      .update(abastecimento)
+      .set({ rotaId, atualizadoPor: usuarioId, atualizadoEm: new Date() })
+      .where(eq(abastecimento.id, abastecimentoId))
+    await registrarAlteracao(tx, usuarioId, 'abastecimento', abastecimentoId, antes)
+    return { id: abastecimentoId, rota: nomeDaRota }
   })
 }

@@ -7,7 +7,12 @@ import {
 } from '../src/dashboard/abastecimentos.ts'
 import { lerItem } from '../src/dashboard/dominio.ts'
 import type { Item } from '../src/dashboard/dominio.ts'
-import { listarViagensProvaveis, vincularAViagem } from '../src/js/abastecimentos-api.ts'
+import {
+  definirRota,
+  listarViagensParaEscolher,
+  listarViagensProvaveis,
+  vincularAViagem,
+} from '../src/js/abastecimentos-api.ts'
 
 type Viagem = Extract<Item, { tipo: 'viagem' }>
 
@@ -105,13 +110,40 @@ describe('a tela Abastecimentos fala com a API', () => {
         : Response.json({ viagens: [] })
     }
     expect(await listarViagensProvaveis('a1', chamar)).toEqual([])
-    expect((await vincularAViagem('a1', 'v1', chamar)).combustivel).toBe(700)
+    expect((await vincularAViagem('a1', 'v1', false, chamar)).combustivel).toBe(700)
     expect(pedidos).toEqual([
       { url: '/api/abastecimentos/a1/viagens-provaveis', metodo: undefined, corpo: null },
-      { url: '/api/abastecimentos/a1/vincular', metodo: 'POST', corpo: { viagemId: 'v1' } },
+      { url: '/api/abastecimentos/a1/vincular', metodo: 'POST', corpo: { viagemId: 'v1', outraPlaca: false } },
     ])
 
     const recusa = async () => Response.json({ erro: 'A placa do abastecimento é diferente da placa da viagem.' }, { status: 400 })
-    await expect(vincularAViagem('a1', 'v9', recusa)).rejects.toThrow('placa do abastecimento é diferente')
+    await expect(vincularAViagem('a1', 'v9', false, recusa)).rejects.toThrow('placa do abastecimento é diferente')
+  })
+
+  test('escolher qualquer viagem: busca e todas as placas vão na query, e a confirmação de outra placa vai no corpo', async () => {
+    const pedidos: Array<{ url: string; corpo: unknown }> = []
+    const chamar = async (recurso: string | URL | Request, init?: RequestInit) => {
+      pedidos.push({ url: recurso.toString(), corpo: init?.body === undefined ? null : JSON.parse(String(init.body)) })
+      return Response.json({ viagens: [], viagem_id: 'v2', combustivel: 1, paradas_na_viagem: 1 })
+    }
+    await listarViagensParaEscolher('a1', { todasAsPlacas: false, busca: '' }, chamar)
+    await listarViagensParaEscolher('a1', { todasAsPlacas: true, busca: ' pinheiro ' }, chamar)
+    await vincularAViagem('a1', 'v2', true, chamar)
+    expect(pedidos).toEqual([
+      { url: '/api/abastecimentos/a1/viagens?placas=mesma', corpo: null },
+      { url: '/api/abastecimentos/a1/viagens?placas=todas&busca=pinheiro', corpo: null },
+      { url: '/api/abastecimentos/a1/vincular', corpo: { viagemId: 'v2', outraPlaca: true } },
+    ])
+  })
+
+  test('definir a rota vai por POST, e rotaId nulo tira a rota', async () => {
+    const corpos: unknown[] = []
+    const chamar = async (_: string | URL | Request, init?: RequestInit) => {
+      corpos.push(JSON.parse(String(init?.body)))
+      return Response.json({ id: 'a1', rota: null })
+    }
+    await definirRota('a1', 'rota-1', chamar)
+    await definirRota('a1', null, chamar)
+    expect(corpos).toEqual([{ rotaId: 'rota-1' }, { rotaId: null }])
   })
 })

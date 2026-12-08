@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { invalidar } from '../app/dados.ts'
+import { invalidar, useRecurso } from '../app/dados.ts'
 import { useRegistros } from '../dashboard/carregar.ts'
 import { EstadoDosRegistros } from '../dashboard/estado-dos-registros.tsx'
 import {
@@ -30,7 +30,7 @@ import { FILTROS_PADRAO, OPCOES_DE_BASE, OPCOES_DE_PERIODO, rotuloDoPeriodo, BAS
 import type { Filtros } from '../dashboard/filtros.ts'
 import { baixarXlsx } from '../dashboard/relatorio.ts'
 import { SeletorDeMes } from '../dashboard/seletor-de-mes.tsx'
-import { Dialogo, useAvisos } from '../geist/formulario.tsx'
+import { Campo, Dialogo, TituloDeSecao, useAvisos } from '../geist/formulario.tsx'
 import { ChevronLeft, ChevronRight, Download, Filter, Plus } from '../geist/icones.tsx'
 import {
   Badge,
@@ -47,8 +47,10 @@ import {
   Vazio,
 } from '../geist/primitivos.tsx'
 import type { Opcao } from '../geist/primitivos.tsx'
-import { listarViagensProvaveis, vincularAViagem } from '../js/abastecimentos-api.ts'
+import { definirRota, listarViagensParaEscolher, listarViagensProvaveis, vincularAViagem } from '../js/abastecimentos-api.ts'
 import type { ViagemProvavel } from '../js/abastecimentos-api.ts'
+import { obterCadastro } from '../js/cadastro-api.ts'
+import type { RotaCadastro } from '../js/cadastro-api.ts'
 
 type Viagem = Extract<Item, { tipo: 'viagem' }>
 
@@ -66,9 +68,10 @@ function litros(valor: number): string {
   return valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
 }
 
-function Linha({ linha, aoLigar }: {
+function Linha({ linha, aoLigar, aoDefinirRota }: {
   readonly linha: LinhaDeAbastecimento
   readonly aoLigar: (linha: LinhaDeAbastecimento) => void
+  readonly aoDefinirRota: (linha: LinhaDeAbastecimento) => void
 }): JSX.Element {
   return (
     <tr>
@@ -93,7 +96,12 @@ function Linha({ linha, aoLigar }: {
       <Td direita>{linha.km === 0 ? '·' : linha.km.toLocaleString('pt-BR')}</Td>
       <Td direita>
         {linha.viagemId === null
-          ? <Botao tipo="terciario" rotulo="Ligar a uma viagem" aoClicar={() => aoLigar(linha)} />
+          ? (
+            <span className="g-rodape-acoes">
+              <Botao tipo="terciario" rotulo="Definir rota" aoClicar={() => aoDefinirRota(linha)} />
+              <Botao tipo="terciario" rotulo="Ligar a uma viagem" aoClicar={() => aoLigar(linha)} />
+            </span>
+          )
           : null}
       </Td>
     </tr>
@@ -106,21 +114,136 @@ function textoDoPeriodoDaViagem(v: ViagemProvavel): string {
     : `${diaMes(v.data_saida)} a ${diaMes(v.data_chegada)}`
 }
 
-function DialogoDeVinculo({ linha, aoFechar, aoLigado }: {
+const SEM_ROTA = ''
+
+/**
+ * Escolher a rota de um abastecimento que nao tem viagem: uma das rotas ativas da mesma base.
+ * So define a rota do abastecimento; nao liga a viagem nenhuma (para isso, "Ligar a uma viagem").
+ */
+function DialogoDeRota({ linha, rotas, aoFechar, aoSalvo }: {
+  readonly linha: LinhaDeAbastecimento
+  readonly rotas: readonly RotaCadastro[]
+  readonly aoFechar: () => void
+  readonly aoSalvo: () => void
+}): JSX.Element {
+  const { avisar } = useAvisos()
+  const daBase = rotas
+    .filter((r) => r.ativo && r.base === linha.base)
+    .sort((a, b) => a.nome.localeCompare(b.nome))
+  const atual = daBase.find((r) => r.nome === linha.rota)
+  const [escolhida, setEscolhida] = useState(atual?.id ?? SEM_ROTA)
+  const [salvando, setSalvando] = useState(false)
+
+  function salvar(): void {
+    setSalvando(true)
+    void definirRota(linha.id, escolhida === SEM_ROTA ? null : escolhida).then(
+      (resultado) => {
+        setSalvando(false)
+        avisar(resultado.rota === null ? 'Rota removida do abastecimento.' : `Rota definida: ${resultado.rota}.`)
+        aoSalvo()
+      },
+      (falha: unknown) => {
+        setSalvando(false)
+        avisar(falha instanceof Error ? falha.message : 'Não foi possível definir a rota.', 'erro')
+      },
+    )
+  }
+
+  const opcoes: readonly Opcao[] = [
+    { valor: SEM_ROTA, rotulo: 'Sem rota' },
+    ...daBase.map((r) => ({ valor: r.id, rotulo: r.local ? `${r.nome} (local)` : r.nome })),
+  ]
+
+  return (
+    <Dialogo
+      aberto
+      titulo="Definir a rota"
+      subtitulo={`${linha.placa} · ${diaMes(linha.data)} · ${litros(linha.litros)} L · ${linha.base}`}
+      aoFechar={aoFechar}
+      acoes={
+        <>
+          <Botao tipo="terciario" rotulo="Cancelar" aoClicar={aoFechar} />
+          <Botao tipo="primario" rotulo="Salvar rota" carregando={salvando} aoClicar={salvar} />
+        </>
+      }
+    >
+      <div className="g-l13 g-fraco">
+        Só as rotas de {linha.base}. Isto define a rota do abastecimento; para ele contar no combustível de uma
+        viagem, use "Ligar a uma viagem".
+      </div>
+      <Campo tipo="select" rotulo="Rota" opcoes={opcoes} valor={escolhida} aoMudar={setEscolhida} />
+    </Dialogo>
+  )
+}
+
+function descricaoDaDistancia(v: ViagemProvavel): string {
+  if (v.dentro_do_periodo) return 'o abastecimento caiu durante a viagem'
+  return `${v.dias_de_distancia} ${v.dias_de_distancia === 1 ? 'dia' : 'dias'} de diferença da data`
+}
+
+/** As viagens candidatas, com o botao de ligar. Serve tanto para as sugestoes quanto para a busca. */
+function ListaDeViagens({ viagens, ligando, aoLigar }: {
+  readonly viagens: readonly ViagemProvavel[]
+  readonly ligando: string | null
+  readonly aoLigar: (viagem: ViagemProvavel) => void
+}): JSX.Element {
+  return (
+    <div className="g-linhas">
+      {viagens.map((v) => (
+        <div className="g-linha" key={v.id}>
+          <div>
+            <div className="g-linha-rotulo g-l14 g-forte">
+              {`${textoDoPeriodoDaViagem(v)} · ${v.rota}`}
+              {v.mesma_rota ? <>{' '}<Badge rotulo="Mesma rota" cor="verde" comIcone={false} /></> : null}
+              {v.mesma_placa ? null : <>{' '}<Badge rotulo={`Outra placa: ${v.veiculo}`} cor="ambar" comIcone={false} /></>}
+            </div>
+            <div className="g-linha-apoio g-l13">
+              {`${v.motorista} · ${v.mesma_placa ? '' : `${v.veiculo} · `}${descricaoDaDistancia(v)} · ${v.paradas_na_viagem} de 3 abastecimentos na viagem`}
+            </div>
+          </div>
+          <div className="g-rodape-acoes">
+            <Botao
+              tipo="primario"
+              rotulo={v.cabe ? 'Ligar' : 'Viagem cheia'}
+              desabilitado={!v.cabe}
+              carregando={ligando === v.id}
+              aoClicar={() => aoLigar(v)}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Ligar um abastecimento a uma viagem. Em cima, as SUGESTOES (mesma placa, datas perto); embaixo,
+ * "Escolher outra viagem", para quando a sugestao nao faz sentido: qualquer data, com busca, e
+ * tambem de outras placas. Quem abastece de vez em quando (a Imperatriz) tem abastecimento longe de
+ * qualquer viagem, e a escolha e da pessoa. Ligar a viagem de OUTRA placa pede confirmacao.
+ */
+function DialogoDeVinculo({ linha, aoFechar, aoLigado, aoDefinirRota }: {
   readonly linha: LinhaDeAbastecimento
   readonly aoFechar: () => void
   readonly aoLigado: () => void
+  readonly aoDefinirRota: () => void
 }): JSX.Element {
   const { avisar } = useAvisos()
-  const [viagens, setViagens] = useState<readonly ViagemProvavel[] | null>(null)
+  const [sugestoes, setSugestoes] = useState<readonly ViagemProvavel[] | null>(null)
   const [erro, setErro] = useState('')
   const [ligando, setLigando] = useState<string | null>(null)
+  const [escolhendo, setEscolhendo] = useState(false)
+  const [busca, setBusca] = useState('')
+  const [todasAsPlacas, setTodasAsPlacas] = useState(false)
+  const [escolhas, setEscolhas] = useState<readonly ViagemProvavel[] | null>(null)
+  /** A viagem de outra placa esperando a confirmacao. */
+  const [confirmando, setConfirmando] = useState<ViagemProvavel | null>(null)
 
   useEffect(() => {
     let atual = true
     void listarViagensProvaveis(linha.id).then(
       (lista) => {
-        if (atual) setViagens(lista)
+        if (atual) setSugestoes(lista)
       },
       (falha: unknown) => {
         if (atual) setErro(falha instanceof Error ? falha.message : 'Não foi possível buscar as viagens.')
@@ -131,9 +254,40 @@ function DialogoDeVinculo({ linha, aoFechar, aoLigado }: {
     }
   }, [linha.id])
 
-  function ligar(viagem: ViagemProvavel): void {
+  // A lista de escolha recarrega ao mudar a busca ou o filtro de placa, com uma pausa para nao
+  // buscar a cada letra.
+  useEffect(() => {
+    if (!escolhendo) return
+    let atual = true
+    const espera = setTimeout(() => {
+      setEscolhas(null)
+      void listarViagensParaEscolher(linha.id, { todasAsPlacas, busca }).then(
+        (lista) => {
+          if (atual) setEscolhas(lista)
+        },
+        (falha: unknown) => {
+          if (atual) {
+            setEscolhas([])
+            setErro(falha instanceof Error ? falha.message : 'Não foi possível buscar as viagens.')
+          }
+        },
+      )
+    }, 250)
+    return () => {
+      atual = false
+      clearTimeout(espera)
+    }
+  }, [escolhendo, linha.id, todasAsPlacas, busca])
+
+  function ligar(viagem: ViagemProvavel, outraPlaca = false): void {
+    // Viagem de outro veiculo: primeiro mostra o aviso, e so liga com a confirmacao.
+    if (!viagem.mesma_placa && !outraPlaca) {
+      setConfirmando(viagem)
+      return
+    }
+    setConfirmando(null)
     setLigando(viagem.id)
-    void vincularAViagem(linha.id, viagem.id).then(
+    void vincularAViagem(linha.id, viagem.id, outraPlaca).then(
       (resultado) => {
         setLigando(null)
         avisar(`Ligado à viagem de ${textoDoPeriodoDaViagem(viagem)}. Combustível da viagem: ${brl(resultado.combustivel)}.`)
@@ -151,58 +305,87 @@ function DialogoDeVinculo({ linha, aoFechar, aoLigado }: {
       aberto
       titulo="Ligar a uma viagem"
       subtitulo={`${linha.placa} · ${diaMes(linha.data)} · ${litros(linha.litros)} L · ${brl(linha.total)}`}
-      largura={680}
+      largura={720}
       aoFechar={aoFechar}
       acoes={<Botao tipo="terciario" rotulo="Fechar" aoClicar={aoFechar} />}
     >
       <div className="g-l13 g-fraco">
-        Viagens do mesmo veículo e da mesma base, da data do abastecimento ou perto dela. Ao ligar, o combustível
-        da viagem passa a ser a soma dos abastecimentos dela.
+        Ao ligar, o combustível da viagem passa a ser a soma dos abastecimentos dela. As sugestões são da mesma
+        placa, com a data do abastecimento durante a viagem ou perto dela; se nenhuma faz sentido, escolha a viagem
+        você mesma.
       </div>
       {erro !== '' ? <div className="g-l14 g-tom-critico">{erro}</div> : null}
-      {viagens === null && erro === '' ? <div className="g-l14">Buscando…</div> : null}
-      {viagens !== null && viagens.length === 0
-        ? (
-          <Vazio
-            icone={Plus}
-            titulo="Nenhuma viagem provável"
-            texto="Não há viagem desta placa perto desta data. Confira se a viagem já foi lançada."
-            acao={<Botao rotulo="Lançar viagem" href="/registrar?tipo=viagem" />}
-          />
-        )
-        : null}
-      {viagens === null
+
+      {confirmando === null
         ? null
         : (
-          <div className="g-linhas">
-            {viagens.map((v) => (
-              <div className="g-linha" key={v.id}>
-                <div>
-                  <div className="g-linha-rotulo g-l14 g-forte">
-                    {`${textoDoPeriodoDaViagem(v)} · ${v.rota}`}
-                    {v.mesma_rota ? <>{' '}<Badge rotulo="Mesma rota" cor="verde" comIcone={false} /></> : null}
-                  </div>
-                  <div className="g-linha-apoio g-l13">
-                    {`${v.motorista} · `}
-                    {v.dentro_do_periodo
-                      ? 'o abastecimento caiu durante a viagem'
-                      : `${v.dias_de_distancia} ${v.dias_de_distancia === 1 ? 'dia' : 'dias'} depois ou antes`}
-                    {` · ${v.paradas_na_viagem} de 3 abastecimentos na viagem`}
-                  </div>
-                </div>
-                <div className="g-rodape-acoes">
-                  <Botao
-                    tipo="primario"
-                    rotulo={v.cabe ? 'Ligar' : 'Viagem cheia'}
-                    desabilitado={!v.cabe}
-                    carregando={ligando === v.id}
-                    aoClicar={() => ligar(v)}
-                  />
-                </div>
-              </div>
-            ))}
+          <div className="g-secao-apartada">
+            <div className="g-l14 g-forte">Viagem de outra placa</div>
+            <div className="g-l13">
+              {`O abastecimento é do ${linha.placa} e a viagem é do ${confirmando.veiculo} (${textoDoPeriodoDaViagem(confirmando)} · ${confirmando.rota}). O combustível entra no custo da viagem do ${confirmando.veiculo}. Ligar mesmo assim?`}
+            </div>
+            <div className="g-secao-acoes">
+              <Botao tipo="primario" rotulo="Ligar mesmo assim" aoClicar={() => ligar(confirmando, true)} />
+              <Botao tipo="terciario" rotulo="Cancelar" aoClicar={() => setConfirmando(null)} />
+            </div>
           </div>
         )}
+
+      <TituloDeSecao titulo="Sugestões" subtitulo="Mesma placa e data perto" />
+      {sugestoes === null && erro === '' ? <div className="g-l14">Buscando…</div> : null}
+      {sugestoes !== null && sugestoes.length === 0
+        ? <div className="g-l13 g-fraco">Nenhuma viagem desta placa perto desta data. Use "Escolher outra viagem" abaixo.</div>
+        : null}
+      {sugestoes !== null && sugestoes.length > 0
+        ? <ListaDeViagens viagens={sugestoes} ligando={ligando} aoLigar={(v) => ligar(v)} />
+        : null}
+
+      <div className="g-secao-acoes">
+        <Botao
+          rotulo={escolhendo ? 'Esconder a escolha manual' : 'Escolher outra viagem'}
+          aoClicar={() => setEscolhendo((atual) => !atual)}
+        />
+        <Botao tipo="terciario" rotulo="Definir só a rota" aoClicar={aoDefinirRota} />
+      </div>
+
+      {escolhendo
+        ? (
+          <>
+            <TituloDeSecao titulo="Escolher outra viagem" subtitulo="As 40 mais recentes, de qualquer data" />
+            <div className="g-barra">
+              <Entrada
+                marcador="Buscar rota, motorista, placa ou data (12/11)"
+                largura={320}
+                valor={busca}
+                aoDigitar={setBusca}
+              />
+              <Seletor
+                rotulo="Placas"
+                valor={todasAsPlacas ? 'todas' : 'mesma'}
+                opcoes={[
+                  { valor: 'mesma', rotulo: `Só ${linha.placa}` },
+                  { valor: 'todas', rotulo: 'Todas as placas' },
+                ]}
+                aoEscolher={(valor) => setTodasAsPlacas(valor === 'todas')}
+              />
+            </div>
+            {escolhas === null ? <div className="g-l14">Buscando…</div> : null}
+            {escolhas !== null && escolhas.length === 0
+              ? (
+                <Vazio
+                  icone={Plus}
+                  titulo="Nenhuma viagem encontrada"
+                  texto="Nenhuma viagem com esse filtro. Tente 'Todas as placas', ou lance a viagem que falta."
+                  acao={<Botao rotulo="Lançar viagem" href="/registrar?tipo=viagem" />}
+                />
+              )
+              : null}
+            {escolhas !== null && escolhas.length > 0
+              ? <ListaDeViagens viagens={escolhas} ligando={ligando} aoLigar={(v) => ligar(v)} />
+              : null}
+          </>
+        )
+        : null}
     </Dialogo>
   )
 }
@@ -216,6 +399,8 @@ export default function Abastecimentos(): JSX.Element {
   const [vinculo, setVinculo] = useState<FiltroDeVinculo>('todos')
   const [pagina, setPagina] = useState(1)
   const [ligando, setLigando] = useState<LinhaDeAbastecimento | null>(null)
+  const [definindoRota, setDefinindoRota] = useState<LinhaDeAbastecimento | null>(null)
+  const cadastro = useRecurso('cadastro', () => obterCadastro())
 
   const noRecorte = filtrarDados(itens, filtros.base, filtros.periodo, filtros.mes)
   // A viagem de origem pode estar fora do periodo filtrado, entao a busca da viagem olha todas.
@@ -266,7 +451,9 @@ export default function Abastecimentos(): JSX.Element {
       ))}>
         {naPagina.length === 0
           ? <tr><Td colunas={COLUNAS.length} vazio>Sem abastecimentos no período</Td></tr>
-          : naPagina.map((linha) => <Linha key={linha.id} linha={linha} aoLigar={setLigando} />)}
+          : naPagina.map((linha) => (
+            <Linha key={linha.id} linha={linha} aoLigar={setLigando} aoDefinirRota={setDefinindoRota} />
+          ))}
       </Tabela>
       <div className="g-paginacao">
         <span className="g-paginacao-conta g-l13">Página {atual} de {paginas}</span>
@@ -378,6 +565,24 @@ export default function Abastecimentos(): JSX.Element {
             aoFechar={() => setLigando(null)}
             aoLigado={() => {
               setLigando(null)
+              invalidar('registros')
+            }}
+            aoDefinirRota={() => {
+              setDefinindoRota(ligando)
+              setLigando(null)
+            }}
+          />
+        )}
+
+      {definindoRota === null
+        ? null
+        : (
+          <DialogoDeRota
+            linha={definindoRota}
+            rotas={cadastro.dados?.rotas ?? []}
+            aoFechar={() => setDefinindoRota(null)}
+            aoSalvo={() => {
+              setDefinindoRota(null)
               invalidar('registros')
             }}
           />

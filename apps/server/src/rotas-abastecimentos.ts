@@ -11,6 +11,8 @@ import {
   type Db,
   RegistroAusente,
   RegistroInvalido,
+  definirRotaDoAbastecimento,
+  listarViagensParaEscolher,
   listarViagensProvaveis,
   vincularAbastecimentoAViagem,
 } from '@ind/db'
@@ -19,7 +21,13 @@ import { z } from 'zod'
 import type { Ambiente } from './portao.ts'
 
 const Id = z.string().uuid()
-const Corpo = z.object({ viagemId: z.string().uuid() })
+// `outraPlaca` e a confirmacao explicita para ligar a viagem de outro veiculo.
+const Corpo = z.object({ viagemId: z.string().uuid(), outraPlaca: z.boolean().optional().default(false) })
+const ConsultaDeViagens = z.object({
+  placas: z.enum(['mesma', 'todas']).optional().default('mesma'),
+  busca: z.string().trim().max(60).optional().default(''),
+})
+const CorpoDaRota = z.object({ rotaId: z.string().uuid().nullable() })
 
 async function responder<T>(c: Context<Ambiente>, consulta: () => Promise<T>): Promise<Response> {
   try {
@@ -42,11 +50,34 @@ export function rotasAbastecimentos(db: Db): Hono<Ambiente> {
     return responder(c, async () => ({ viagens: await listarViagensProvaveis(db, c.get('usuarioId'), id.data) }))
   })
 
+  // Para escolher qualquer viagem quando a sugestao nao serve: sem corte de data, com busca.
+  rotas.get('/abastecimentos/:id/viagens', async (c) => {
+    const id = Id.safeParse(c.req.param('id'))
+    const consulta = ConsultaDeViagens.safeParse(c.req.query())
+    if (!id.success || !consulta.success) return c.json({ erro: 'entrada invalida' }, 400)
+    return responder(c, async () => ({
+      viagens: await listarViagensParaEscolher(db, c.get('usuarioId'), id.data, {
+        todasAsPlacas: consulta.data.placas === 'todas',
+        busca: consulta.data.busca,
+      }),
+    }))
+  })
+
   rotas.post('/abastecimentos/:id/vincular', async (c) => {
     const id = Id.safeParse(c.req.param('id'))
     const corpo = Corpo.safeParse(await c.req.json().catch(() => null))
     if (!id.success || !corpo.success) return c.json({ erro: 'entrada invalida' }, 400)
-    return responder(c, () => vincularAbastecimentoAViagem(db, c.get('usuarioId'), id.data, corpo.data.viagemId))
+    return responder(c, () =>
+      vincularAbastecimentoAViagem(db, c.get('usuarioId'), id.data, corpo.data.viagemId, corpo.data.outraPlaca)
+    )
+  })
+
+  // `rotaId: null` tira a rota. A rota tem que ser da mesma base do abastecimento.
+  rotas.post('/abastecimentos/:id/rota', async (c) => {
+    const id = Id.safeParse(c.req.param('id'))
+    const corpo = CorpoDaRota.safeParse(await c.req.json().catch(() => null))
+    if (!id.success || !corpo.success) return c.json({ erro: 'entrada invalida' }, 400)
+    return responder(c, () => definirRotaDoAbastecimento(db, c.get('usuarioId'), id.data, corpo.data.rotaId))
   })
 
   return rotas

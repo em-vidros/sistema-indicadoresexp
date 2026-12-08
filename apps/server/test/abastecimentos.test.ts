@@ -154,3 +154,62 @@ describe('ligar o abastecimento avulso a uma viagem', () => {
     expect(linhas.find((l) => l.tipo === 'viagem')!.mudancas!.map((m) => m.campo)).toContain('Combustível')
   })
 })
+
+describe('escolher a viagem quando a sugestão não serve, e definir só a rota', () => {
+  const escolher = (cookie: string, id: string, consulta = '') =>
+    pedir(`/api/abastecimentos/${id}/viagens${consulta}`, { headers: { cookie } })
+  const definir = (cookie: string, id: string, rotaId: string | null) =>
+    pedir(`/api/abastecimentos/${id}/rota`, {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ rotaId }),
+    })
+
+  test('abastecimento longe de qualquer viagem: não sugere, mas a lista de escolha mostra a viagem da placa', async () => {
+    const idViagem = await novaViagem({ data_saida: '2026-10-05', data_chegada: '2026-10-05' })
+    const idAvulso = await novoAvulso({ data: '2026-11-27' })
+    const sugeridas = (await (await sugestoes(livia, idAvulso)).json()) as { viagens: unknown[] }
+    expect(sugeridas.viagens).toEqual([])
+
+    const lista = (await (await escolher(livia, idAvulso)).json()) as { viagens: Array<{ id: string; mesma_placa: boolean }> }
+    expect(lista.viagens.map((v) => v.id)).toContain(idViagem)
+    expect(lista.viagens.every((v) => v.mesma_placa)).toBe(true)
+    expect((await ligar(livia, idAvulso, idViagem)).status).toBe(200)
+  })
+
+  test('todas as placas e a busca por rota; outra placa só liga com a confirmação explícita', async () => {
+    const idViagem = await novaViagem({ data_saida: '2026-10-07', data_chegada: '2026-10-07', veiculo: 'SND9C34' })
+    const idAvulso = await novoAvulso({ data: '2026-11-27' })
+    const mesma = (await (await escolher(livia, idAvulso, '?placas=mesma')).json()) as { viagens: Array<{ id: string }> }
+    expect(mesma.viagens.map((v) => v.id)).not.toContain(idViagem)
+    const todas = (await (await escolher(livia, idAvulso, '?placas=todas&busca=parauapebas')).json()) as { viagens: Array<{ id: string; mesma_placa: boolean }> }
+    expect(todas.viagens.find((v) => v.id === idViagem)?.mesma_placa).toBe(false)
+
+    expect((await ligar(livia, idAvulso, idViagem)).status).toBe(400)
+    const confirmada = await pedir(`/api/abastecimentos/${idAvulso}/vincular`, {
+      method: 'POST', headers: { cookie: livia, 'content-type': 'application/json' },
+      body: JSON.stringify({ viagemId: idViagem, outraPlaca: true }),
+    })
+    expect(confirmada.status).toBe(200)
+  })
+
+  test('definir a rota do abastecimento sem viagem, tirar, e as recusas', async () => {
+    const [imperatriz] = await sql<Array<{ id: string }>>`
+      select r.id from rota r join base b on b.id = r.base_id where b.nome = 'Imperatriz' and r.nome = 'PARAUAPEBAS'`
+    const [raposa] = await sql<Array<{ id: string }>>`
+      select r.id from rota r join base b on b.id = r.base_id where b.nome = 'Raposa' limit 1`
+    const idAvulso = await novoAvulso({ data: '2026-11-26' })
+
+    const definida = await definir(livia, idAvulso, imperatriz!.id)
+    expect(definida.status).toBe(200)
+    expect(await definida.json()).toMatchObject({ id: idAvulso, rota: 'PARAUAPEBAS' })
+    const [linha] = await sql<Array<{ rota_id: string | null; viagem_id: string | null }>>`
+      select rota_id, viagem_id from abastecimento where id = ${idAvulso}::uuid`
+    expect(linha).toEqual({ rota_id: imperatriz!.id, viagem_id: null })
+
+    expect((await definir(livia, idAvulso, raposa!.id)).status).toBe(400)
+    expect((await definir(andreina, idAvulso, imperatriz!.id)).status).toBe(403)
+    expect((await definir(livia, 'nao-e-uuid', null)).status).toBe(400)
+    expect((await definir(livia, idAvulso, null)).status).toBe(200)
+    const [sem] = await sql<Array<{ rota_id: string | null }>>`select rota_id from abastecimento where id = ${idAvulso}::uuid`
+    expect(sem!.rota_id).toBeNull()
+  })
+})

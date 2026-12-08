@@ -16,6 +16,8 @@ export type ViagemProvavel = {
   /** Cabem as paradas deste abastecimento (no maximo 3 por viagem). */
   readonly cabe: boolean
   readonly mesma_rota: boolean
+  /** A viagem e do mesmo veiculo do abastecimento. */
+  readonly mesma_placa: boolean
   readonly dentro_do_periodo: boolean
   readonly dias_de_distancia: number
 }
@@ -41,14 +43,48 @@ export async function listarViagensProvaveis(
   return corpo.viagens
 }
 
+/** Define a rota de um abastecimento sem viagem; `null` tira a rota. */
+export async function definirRota(
+  abastecimentoId: string,
+  rotaId: string | null,
+  chamar: Chamar = fetch,
+): Promise<{ readonly id: string; readonly rota: string | null }> {
+  return await pedirJson(
+    `/api/abastecimentos/${encodeURIComponent(abastecimentoId)}/rota`,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rotaId }) },
+    chamar,
+  )
+}
+
+/**
+ * As viagens para ESCOLHER quando a sugestao nao serve: qualquer data, da mesma placa ou de todas,
+ * com busca por rota, motorista, placa ou data (as 40 mais recentes).
+ */
+export async function listarViagensParaEscolher(
+  abastecimentoId: string,
+  filtro: { readonly todasAsPlacas: boolean; readonly busca: string },
+  chamar: Chamar = fetch,
+): Promise<readonly ViagemProvavel[]> {
+  const params = new URLSearchParams({ placas: filtro.todasAsPlacas ? "todas" : "mesma" })
+  if (filtro.busca.trim() !== "") params.set("busca", filtro.busca.trim())
+  const corpo = await pedirJson<{ viagens: ViagemProvavel[] }>(
+    `/api/abastecimentos/${encodeURIComponent(abastecimentoId)}/viagens?${params.toString()}`,
+    {},
+    chamar,
+  )
+  return corpo.viagens
+}
+
+/** `outraPlaca` e a confirmacao explicita para ligar a viagem de outro veiculo. */
 export async function vincularAViagem(
   abastecimentoId: string,
   viagemId: string,
+  outraPlaca = false,
   chamar: Chamar = fetch,
 ): Promise<{ readonly viagem_id: string; readonly combustivel: number; readonly paradas_na_viagem: number }> {
   return await pedirJson(
     `/api/abastecimentos/${encodeURIComponent(abastecimentoId)}/vincular`,
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ viagemId }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ viagemId, outraPlaca }) },
     chamar,
   )
 }
