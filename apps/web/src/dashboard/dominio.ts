@@ -76,6 +76,8 @@ export type Item =
     readonly vlLitro: number
     readonly valorTotal: number
     readonly km: number
+    /** O registro como a API entregou: motorista, rota, posto, viagem de origem e o id do abastecimento. */
+    readonly bruto: Registro
   })
   | (Comum & { readonly tipo: 'quebra'; readonly m2Expedido: number; readonly m2Quebrado: number })
   | (Comum & { readonly tipo: 'outro' })
@@ -160,6 +162,7 @@ export function lerItem(registro: Registro): Item {
       vlLitro: numero(registro, 'vl_litro'),
       valorTotal: numero(registro, 'valor_total'),
       km: numero(registro, 'km'),
+      bruto: registro,
     }
   }
   if (registro.tipo === 'quebra') {

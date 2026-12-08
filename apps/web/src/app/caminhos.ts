@@ -20,6 +20,7 @@ export const CAMINHOS = [
   '/usuarios',
   '/pneus',
   '/atividades',
+  '/abastecimentos',
 ] as const
 
 export type Caminho = (typeof CAMINHOS)[number]

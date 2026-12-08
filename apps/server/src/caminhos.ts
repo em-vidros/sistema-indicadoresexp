@@ -20,6 +20,7 @@ export const CAMINHOS_DA_SPA: readonly string[] = [
   '/usuarios',
   '/pneus',
   '/atividades',
+  '/abastecimentos',
 ]
 
 /**

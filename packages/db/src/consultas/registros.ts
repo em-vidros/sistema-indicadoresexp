@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lt, max, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lte, lt, max, or, sql } from 'drizzle-orm'
 import type { Db } from '../index.ts'
 import { usuarioTipo } from '../schema/auth.ts'
 import { base, colaborador, rota, veiculo } from '../schema/cadastro.ts'
@@ -889,4 +889,279 @@ async function basesDoUsuario(db: Leitor, usuarioId: string) {
   const permissao = await lerPermissao(db, usuarioId)
   if (!permissao) throw new RegistroInvalido('usuário inexistente', true)
   return permissao.bases
+}
+
+// ---------- ligar um abastecimento avulso a uma viagem ----------
+
+/** Uma viagem aceita ate 3 abastecimentos (`abastecimento_parada_ordem_ck`: saida, interior e chegada). */
+const MAXIMO_DE_PARADAS_NA_VIAGEM = 3
+
+/** A janela em que um abastecimento ainda "pertence" a uma viagem: do dia antes da saida a duas semanas depois da chegada. */
+const DIAS_ANTES_DA_SAIDA = 1
+const DIAS_DEPOIS_DA_CHEGADA = 14
+
+export type ViagemProvavel = {
+  id: string
+  data_saida: string
+  data_chegada: string | null
+  rota: string
+  motorista: string
+  veiculo: string
+  /** Quantas paradas de abastecimento a viagem ja tem. */
+  paradas_na_viagem: number
+  /** Cabem as paradas deste abastecimento (no maximo 3 por viagem). */
+  cabe: boolean
+  mesma_rota: boolean
+  /** A data do abastecimento cai entre a saida e a chegada da viagem. */
+  dentro_do_periodo: boolean
+  /** 0 quando esta dentro do periodo; senao, os dias ate a saida ou a chegada, o que estiver mais perto. */
+  dias_de_distancia: number
+}
+
+function diasEntre(a: string, b: string): number {
+  return Math.round((Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) -
+    Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / 86_400_000)
+}
+
+function somarDias(data: string, dias: number): string {
+  const d = new Date(Date.UTC(+data.slice(0, 4), +data.slice(5, 7) - 1, +data.slice(8, 10) + dias))
+  return d.toISOString().slice(0, 10)
+}
+
+/** O abastecimento avulso (sem viagem e ainda de pe), com o que a ligacao precisa saber dele. */
+async function lerAvulso(db: Leitor, abastecimentoId: string) {
+  const [cabecalho] = await db
+    .select({
+      id: abastecimento.id,
+      baseId: abastecimento.baseId,
+      baseNome: base.nome,
+      veiculoId: abastecimento.veiculoId,
+      rotaId: abastecimento.rotaId,
+      data: abastecimento.data,
+      viagemId: abastecimento.viagemId,
+      apagadoEm: abastecimento.apagadoEm,
+    })
+    .from(abastecimento)
+    .innerJoin(base, eq(base.id, abastecimento.baseId))
+    .where(eq(abastecimento.id, abastecimentoId))
+  if (!cabecalho || cabecalho.apagadoEm !== null) throw new RegistroAusente()
+  if (cabecalho.viagemId !== null) throw new RegistroInvalido('Este abastecimento já está ligado a uma viagem.')
+  const paradas = await db
+    .select({ id: abastecimentoParada.id, ordem: abastecimentoParada.ordem })
+    .from(abastecimentoParada)
+    .where(eq(abastecimentoParada.abastecimentoId, abastecimentoId))
+    .orderBy(abastecimentoParada.ordem)
+  return { ...cabecalho, paradas }
+}
+
+/**
+ * As viagens a que um abastecimento avulso pode pertencer, da mais provavel para a menos:
+ * mesma placa e mesma base, com o abastecimento entre a saida e a chegada, ou perto delas
+ * (um dia antes da saida ate duas semanas depois da chegada, que e quando o abastecimento do
+ * retorno costuma ser lancado). A rota igual desempata. O sistema so sugere: quem liga e a
+ * pessoa, porque duas viagens da mesma placa na mesma semana nao se distinguem pela data.
+ */
+export async function listarViagensProvaveis(
+  db: Leitor,
+  usuarioId: string,
+  abastecimentoId: string,
+): Promise<ViagemProvavel[]> {
+  const avulso = await lerAvulso(db, abastecimentoId)
+  const bases = await basesDoUsuario(db, usuarioId)
+  if (!bases.some((item) => item.id === avulso.baseId)) throw new RegistroInvalido('operação não permitida', true)
+
+  const viagens = await db
+    .select({
+      id: viagem.id,
+      dataSaida: viagem.dataSaida,
+      dataChegada: viagem.dataChegada,
+      rotaId: viagem.rotaId,
+      rota: rota.nome,
+      motorista: colaborador.nome,
+      placa: veiculo.placa,
+    })
+    .from(viagem)
+    .innerJoin(rota, eq(rota.id, viagem.rotaId))
+    .innerJoin(colaborador, eq(colaborador.id, viagem.motoristaId))
+    .innerJoin(veiculo, eq(veiculo.id, viagem.veiculoId))
+    .where(and(
+      eq(viagem.veiculoId, avulso.veiculoId),
+      eq(viagem.baseId, avulso.baseId),
+      isNull(viagem.apagadoEm),
+      // Pre-filtro largo: a saida e no maximo 60 dias antes (viagem longa) ate 1 dia depois.
+      gte(viagem.dataSaida, somarDias(avulso.data, -60)),
+      lte(viagem.dataSaida, somarDias(avulso.data, DIAS_ANTES_DA_SAIDA)),
+    ))
+  if (viagens.length === 0) return []
+
+  const doAbastecimento = await db
+    .select({ viagemId: abastecimento.viagemId, paradaId: abastecimentoParada.id })
+    .from(abastecimento)
+    .innerJoin(abastecimentoParada, eq(abastecimentoParada.abastecimentoId, abastecimento.id))
+    .where(and(inArray(abastecimento.viagemId, viagens.map((v) => v.id)), isNull(abastecimento.apagadoEm)))
+  const paradasPorViagem = new Map<string, number>()
+  for (const linha of doAbastecimento) {
+    if (linha.viagemId === null) continue
+    paradasPorViagem.set(linha.viagemId, (paradasPorViagem.get(linha.viagemId) ?? 0) + 1)
+  }
+
+  const provaveis: ViagemProvavel[] = []
+  for (const v of viagens) {
+    const fim = v.dataChegada ?? v.dataSaida
+    const antesDaSaida = diasEntre(v.dataSaida, avulso.data) // positivo: abastecimento antes da saida
+    const depoisDaChegada = diasEntre(avulso.data, fim) // positivo: abastecimento depois da chegada
+    if (antesDaSaida > DIAS_ANTES_DA_SAIDA || depoisDaChegada > DIAS_DEPOIS_DA_CHEGADA) continue
+    const dentro = antesDaSaida <= 0 && depoisDaChegada <= 0
+    const paradasNaViagem = paradasPorViagem.get(v.id) ?? 0
+    provaveis.push({
+      id: v.id,
+      data_saida: v.dataSaida,
+      data_chegada: v.dataChegada,
+      rota: v.rota,
+      motorista: v.motorista,
+      veiculo: v.placa,
+      paradas_na_viagem: paradasNaViagem,
+      cabe: paradasNaViagem + avulso.paradas.length <= MAXIMO_DE_PARADAS_NA_VIAGEM,
+      mesma_rota: avulso.rotaId !== null && avulso.rotaId === v.rotaId,
+      dentro_do_periodo: dentro,
+      dias_de_distancia: dentro ? 0 : Math.max(antesDaSaida, depoisDaChegada, 0),
+    })
+  }
+  return provaveis
+    .sort((a, b) =>
+      Number(b.dentro_do_periodo) - Number(a.dentro_do_periodo) ||
+      Number(b.mesma_rota) - Number(a.mesma_rota) ||
+      a.dias_de_distancia - b.dias_de_distancia ||
+      b.data_saida.localeCompare(a.data_saida)
+    )
+    .slice(0, 10)
+}
+
+/**
+ * Liga um abastecimento avulso a uma viagem escolhida por quem lanca.
+ *
+ * - Mesma base e mesma placa: abastecimento de um caminhao nao entra na viagem de outro.
+ * - Viagem sem abastecimento: o avulso passa a ser o abastecimento da viagem (leva a rota e o
+ *   motorista dela). Viagem que ja tem um: as paradas do avulso se juntam as dela, no maximo 3,
+ *   e o cabecalho do avulso sai do historico para nao contar duas vezes.
+ * - O combustivel da viagem passa a ser a soma dos abastecimentos dela, que e o que o Registrar
+ *   ja faz quando ha litros: o valor digitado antes e substituido, e e isso que entra no custo
+ *   por km e no custo por m².
+ * - Tudo numa transacao, com a linha no registro de atividades (quem ligou, o que mudou).
+ */
+export async function vincularAbastecimentoAViagem(
+  db: Db,
+  usuarioId: string,
+  abastecimentoId: string,
+  viagemId: string,
+): Promise<{ viagem_id: string; combustivel: number; paradas_na_viagem: number }> {
+  return await db.transaction(async (tx) => {
+    const avulso = await lerAvulso(tx, abastecimentoId)
+    const [alvo] = await tx
+      .select({
+        id: viagem.id,
+        baseId: viagem.baseId,
+        veiculoId: viagem.veiculoId,
+        rotaId: viagem.rotaId,
+        motoristaId: viagem.motoristaId,
+        dataSaida: viagem.dataSaida,
+        apagadoEm: viagem.apagadoEm,
+      })
+      .from(viagem)
+      .where(eq(viagem.id, viagemId))
+    if (!alvo || alvo.apagadoEm !== null) throw new RegistroAusente()
+    if (alvo.baseId !== avulso.baseId) throw new RegistroInvalido('O abastecimento e a viagem são de bases diferentes.')
+    if (alvo.veiculoId !== avulso.veiculoId) {
+      throw new RegistroInvalido('A placa do abastecimento é diferente da placa da viagem.')
+    }
+
+    // Quem altera a viagem e o abastecimento precisa poder os dois, no mes de cada um.
+    await contextoPermitido(tx, usuarioId, avulso.baseNome, 'abastecimento', avulso.data)
+    await contextoPermitido(tx, usuarioId, avulso.baseNome, 'viagem', alvo.dataSaida)
+
+    const viagemAntes = await descreverRegistro(tx, 'viagem', viagemId)
+    const avulsoAntes = await descreverRegistro(tx, 'abastecimento', abastecimentoId)
+
+    // `abastecimento_viagem_uk` vale tambem para linha apagada: a viagem tem no maximo uma linha
+    // de abastecimento, de pe ou nao, e e ela que decide o caminho.
+    const [existente] = await tx
+      .select({ id: abastecimento.id, apagadoEm: abastecimento.apagadoEm })
+      .from(abastecimento)
+      .where(eq(abastecimento.viagemId, viagemId))
+    const agora = new Date()
+    let paradasNaViagem: number
+
+    if (existente && existente.apagadoEm === null) {
+      const atuais = await tx
+        .select({ id: abastecimentoParada.id })
+        .from(abastecimentoParada)
+        .where(eq(abastecimentoParada.abastecimentoId, existente.id))
+      if (atuais.length + avulso.paradas.length > MAXIMO_DE_PARADAS_NA_VIAGEM) {
+        throw new RegistroInvalido(
+          `A viagem já tem ${atuais.length} ${atuais.length === 1 ? 'abastecimento' : 'abastecimentos'} e cabem no máximo ${MAXIMO_DE_PARADAS_NA_VIAGEM}. Este tem ${avulso.paradas.length}.`,
+        )
+      }
+      // Passa as paradas do avulso para o abastecimento da viagem, depois das que ja existem.
+      for (const [indice, parada] of avulso.paradas.entries()) {
+        await tx
+          .update(abastecimentoParada)
+          .set({ abastecimentoId: existente.id, ordem: atuais.length + indice + 1 })
+          .where(eq(abastecimentoParada.id, parada.id))
+      }
+      await tx
+        .update(abastecimento)
+        .set({ apagadoEm: agora, atualizadoPor: usuarioId, atualizadoEm: agora })
+        .where(eq(abastecimento.id, avulso.id))
+      await tx
+        .update(abastecimento)
+        .set({ atualizadoPor: usuarioId, atualizadoEm: agora })
+        .where(eq(abastecimento.id, existente.id))
+      paradasNaViagem = atuais.length + avulso.paradas.length
+    } else {
+      // A linha apagada que segurava o lugar da viagem solta o vinculo; ela ja nao aparece em lugar nenhum.
+      if (existente) {
+        await tx.update(abastecimento).set({ viagemId: null }).where(eq(abastecimento.id, existente.id))
+      }
+      await tx
+        .update(abastecimento)
+        .set({
+          viagemId,
+          rotaId: alvo.rotaId,
+          motoristaId: alvo.motoristaId,
+          atualizadoPor: usuarioId,
+          atualizadoEm: agora,
+        })
+        .where(eq(abastecimento.id, avulso.id))
+      paradasNaViagem = avulso.paradas.length
+    }
+
+    const [soma] = await tx
+      .select({ total: sql<string>`coalesce(sum(${abastecimentoParada.valorTotal}), 0)` })
+      .from(abastecimentoParada)
+      .innerJoin(abastecimento, eq(abastecimento.id, abastecimentoParada.abastecimentoId))
+      .where(and(eq(abastecimento.viagemId, viagemId), isNull(abastecimento.apagadoEm)))
+    const combustivel = Number(soma?.total ?? 0)
+    await tx
+      .update(viagem)
+      .set({ combustivel: String(combustivel), atualizadoPor: usuarioId, atualizadoEm: agora })
+      .where(eq(viagem.id, viagemId))
+
+    await registrarAlteracao(tx, usuarioId, 'viagem', viagemId, viagemAntes)
+    if (avulsoAntes) {
+      await registrarAtividade(tx, {
+        usuarioId,
+        acao: 'alterou',
+        tipo: 'abastecimento',
+        base: avulso.baseNome,
+        registroId: abastecimentoId,
+        resumo: avulsoAntes.resumo,
+        mudancas: [{
+          campo: 'Viagem',
+          antes: 'Sem viagem',
+          depois: viagemAntes?.resumo ?? 'Viagem',
+        }],
+      })
+    }
+    return { viagem_id: viagemId, combustivel, paradas_na_viagem: paradasNaViagem }
+  })
 }

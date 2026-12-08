@@ -18,6 +18,7 @@ import { type Ambiente, PAGINA_PADRAO, portao } from './portao.ts'
 import { type Dependencias as DependenciasSessao, rotasSessao } from './rotas-sessao.ts'
 import { rotasCadastro } from './rotas-cadastro.ts'
 import { rotasIntegracoes } from './rotas-integracoes.ts'
+import { rotasAbastecimentos } from './rotas-abastecimentos.ts'
 import { rotasAtas } from './rotas-atas.ts'
 import { rotasAtividades } from './rotas-atividades.ts'
 import { rotasEstoquePneu } from './rotas-estoque-pneu.ts'
@@ -50,6 +51,7 @@ export function montarRotas(app: Hono<Ambiente>, deps: Dependencias): Hono<Ambie
   app.route('/api', rotasAtas(deps.db, deps.arquivos))
   app.route('/api', rotasDocumentos(deps.db, deps.arquivos))
   app.route('/api', rotasRegistros(deps.db))
+  app.route('/api', rotasAbastecimentos(deps.db))
   app.route('/api', rotasPreventiva(deps.db))
   app.route('/api', rotasAtividades(deps.db))
   app.route('/api', rotasEstoquePneu(deps.db))
