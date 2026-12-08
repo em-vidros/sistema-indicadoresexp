@@ -188,10 +188,14 @@ async function sincronizarAbastecimentoDaViagem(
   viagemId: string,
   valoresViagem: { baseId: string; veiculoId: string; motoristaId: string; rotaId: string },
 ) {
+  // Inclui o apagado: `abastecimento_viagem_uk` vale para toda linha com `viagem_id`, apagada
+  // ou nao, entao a viagem tem no maximo UM abastecimento embutido na vida. Quando ele foi
+  // tirado (por edicao ou pelo historico) e depois a pessoa poe abastecimento de novo, o certo
+  // e reaproveitar essa linha, e nao inserir outra: inserir estourava o indice com 500.
   const [existente] = await tx
-    .select({ id: abastecimento.id })
+    .select({ id: abastecimento.id, apagadoEm: abastecimento.apagadoEm })
     .from(abastecimento)
-    .where(and(eq(abastecimento.viagemId, viagemId), isNull(abastecimento.apagadoEm)))
+    .where(eq(abastecimento.viagemId, viagemId))
 
   // `km` e o hodometro de cada abastecimento. Sem `paradas` (o formato antigo, um so), o
   // hodometro continua sendo o km de chegada da viagem, como sempre foi.
@@ -203,7 +207,8 @@ async function sincronizarAbastecimentoDaViagem(
       : []
 
   if (lista.length === 0) {
-    if (existente) {
+    // So apaga o que ainda esta de pe: a linha ja apagada continua como esta.
+    if (existente && existente.apagadoEm === null) {
       const agora = new Date()
       await tx
         .update(abastecimento)
@@ -236,6 +241,8 @@ async function sincronizarAbastecimentoDaViagem(
         rotaId: valoresViagem.rotaId,
         motoristaId: valoresViagem.motoristaId,
         data: entrada.data_saida,
+        // Volta ao historico se estava apagado (ver o comentario do select acima).
+        apagadoEm: null,
         atualizadoPor: usuarioId,
         atualizadoEm: agora,
       })

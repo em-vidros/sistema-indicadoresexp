@@ -666,6 +666,54 @@ describe('abastecimento embutido no lançamento de viagem', () => {
     expect(lista.some((r) => r['tipo'] === 'abastecimento' && r['viagem_id'] === salva!.id)).toBe(true)
   })
 
+  test('tirar o abastecimento da viagem e pôr de novo reaproveita a linha, sem 500 de chave duplicada', async () => {
+    const dia = '2026-10-02'
+    const [salva] = await lancar(livia, [{
+      ...viagem, data_saida: dia, data_chegada: dia,
+      paradas: [{ litros: 100, vl_litro: 6, posto: 'Posto 1', km: 1100 }],
+    }])
+
+    // 1) a edição tira o abastecimento (a linha fica apagada, mas continua amarrada à viagem)
+    const tirou = await editar(livia, salva!.id, [{ ...viagem, data_saida: dia, data_chegada: dia }])
+    expect(tirou.status).toBe(200)
+    expect((await ler(livia, 'Imperatriz')).some((r) => r['tipo'] === 'abastecimento' && r['viagem_id'] === salva!.id))
+      .toBe(false)
+
+    // 2) a edição põe abastecimento de novo: antes estourava `abastecimento_viagem_uk` com 500
+    const pos = await editar(livia, salva!.id, [{
+      ...viagem, data_saida: dia, data_chegada: dia,
+      paradas: [{ litros: 80, vl_litro: 7, posto: 'Posto 2', km: 1150 }],
+    }])
+    expect(pos.status).toBe(200)
+
+    const lista = await ler(livia, 'Imperatriz')
+    const vinculados = lista.filter((r) => r['tipo'] === 'abastecimento' && r['viagem_id'] === salva!.id)
+    expect(vinculados).toHaveLength(1)
+    expect(vinculados[0]).toMatchObject({ posto: 'Posto 2', litros: 80, km: 1150 })
+    const [linhas] = await sql<Array<{ n: number }>>`
+      select count(*)::int as n from abastecimento where viagem_id = ${salva!.id}::uuid`
+    expect(linhas!.n).toBe(1)
+  })
+
+  test('apagar o abastecimento pelo histórico e acrescentar de novo na viagem também funciona', async () => {
+    const dia = '2026-10-03'
+    const [salva] = await lancar(livia, [{
+      ...viagem, data_saida: dia, data_chegada: dia,
+      paradas: [{ litros: 50, vl_litro: 6, posto: 'Posto A', km: 1100 }],
+    }])
+    const vinculado = (await ler(livia, 'Imperatriz'))
+      .find((r) => r['tipo'] === 'abastecimento' && r['viagem_id'] === salva!.id)
+    expect((await apagar(livia, 'abastecimento', String(vinculado!['abastecimento_id']))).status).toBe(204)
+
+    const de_novo = await editar(livia, salva!.id, [{
+      ...viagem, data_saida: dia, data_chegada: dia,
+      paradas: [{ litros: 60, vl_litro: 6, posto: 'Posto B', km: 1120 }],
+    }])
+    expect(de_novo.status).toBe(200)
+    expect((await ler(livia, 'Imperatriz')).some((r) =>
+      r['tipo'] === 'abastecimento' && r['viagem_id'] === salva!.id && r['posto'] === 'Posto B')).toBe(true)
+  })
+
   test('apagar a viagem apaga o abastecimento vinculado junto', async () => {
     const [salva] = await lancar(livia, [{
       ...viagem, data_saida: '2026-09-27', data_chegada: '2026-09-27', litros: 100, vl_litro: 6,
