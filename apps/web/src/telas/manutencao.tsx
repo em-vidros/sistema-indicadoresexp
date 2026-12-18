@@ -57,6 +57,13 @@ import {
 } from '../geist/primitivos.tsx'
 import type { CorDeBadge, Opcao } from '../geist/primitivos.tsx'
 import { obterCadastro } from '../js/cadastro-api.ts'
+import {
+  PLANO_2027_RAPOSA,
+  calendarioDaPlaca,
+  cargaPorMes,
+  mesDe2027,
+} from '../js/calendario-preventiva.ts'
+import type { CalendarioDaPlaca, Realizada, SituacaoDoMes } from '../js/calendario-preventiva.ts'
 import { gravarKmAtual, gravarPreventiva, obterPreventiva } from '../js/preventiva-api.ts'
 import type {
   EntradaItemPreventivo,
@@ -126,7 +133,7 @@ const TOM_DO_STATUS: Readonly<Record<StatusItem, string | null>> = {
   sem_dado: null,
 }
 
-const ABAS = ['Preventivas', 'Corretivas', 'Histórico', 'KM atual']
+const ABAS = ['Preventivas', 'Corretivas', 'Histórico', 'KM atual', 'Calendário 2027']
 
 const COLUNAS_PREVENTIVAS: ReadonlyArray<{ readonly rotulo: string; readonly direita: boolean }> = [
   { rotulo: 'Placa', direita: false },
@@ -932,6 +939,142 @@ function DialogoDoImport({ base, aoFechar }: {
   )
 }
 
+// ---------- aba Calendário 2027 ----------
+
+const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+
+const BADGE_DO_MES: Readonly<Record<SituacaoDoMes, { readonly rotulo: string; readonly cor: CorDeBadge }>> = {
+  previsto: { rotulo: 'Previsto', cor: 'teal' },
+  realizado: { rotulo: 'Feito', cor: 'verde' },
+  vencida: { rotulo: 'Vencida', cor: 'vermelho' },
+}
+
+/** Tres ou mais motores no mesmo mes e o que a oficina nao costuma absorver numa semana. */
+const CARGA_DE_ATENCAO = 3
+
+/**
+ * Os servicos de motor ja lancados em 2027 para a placa. O registro de manutencao e a fonte:
+ * preventiva cujo servico fala de motor, oleo ou preventiva geral, com data de 2027. Sem
+ * isso, uma lavagem preventiva marcaria o motor como feito.
+ */
+function realizadasDe2027(registros: readonly Registro[], placa: string): Realizada[] {
+  const feitas: Realizada[] = []
+  for (const r of registros) {
+    if (r.tipo !== 'manutencao' || texto(r, 'tipo_manutencao') !== 'preventiva') continue
+    if ((texto(r, 'placa') ?? texto(r, 'veiculo') ?? '').toUpperCase() !== placa) continue
+    if (!/motor|óleo|oleo|preventiva geral/i.test(texto(r, 'servico') ?? '')) continue
+    const mes = mesDe2027(dataDoRegistro(r))
+    if (mes === null) continue
+    const km = numero(r, 'km') ?? numero(r, 'km_odometro') ?? numero(r, 'km_chegada')
+    feitas.push({ mes, km: km !== null && km > 0 ? km : null })
+  }
+  return feitas
+}
+
+function CelulaDoCalendario({ calendario, mes }: {
+  readonly calendario: CalendarioDaPlaca
+  readonly mes: number
+}): JSX.Element {
+  const celula = calendario.celulas.find((c) => c.mes === mes)
+  if (celula === undefined) return <Td><span className="g-fraco">{VAZIO}</span></Td>
+  const { rotulo, cor } = BADGE_DO_MES[celula.situacao]
+  return (
+    <Td>
+      <div>
+        <Badge rotulo={rotulo} cor={cor} comIcone={false} />
+      </div>
+      <div className="g-fraco">{celula.km === null ? VAZIO : `~${emKm(celula.km)}`}</div>
+    </Td>
+  )
+}
+
+function TabelaDoCalendario({ base, veiculos, registros }: {
+  readonly base: string
+  readonly veiculos: readonly VeiculoAvaliado[]
+  readonly registros: readonly Registro[]
+}): JSX.Element {
+  const noBanco = new Set(veiculos.map((v) => v.placa))
+  const planejadas = PLANO_2027_RAPOSA.filter((p) => base === 'Raposa' && noBanco.has(p.placa))
+  const calendarios = planejadas.map((p) => calendarioDaPlaca(p, realizadasDe2027(registros, p.placa)))
+  const carga = cargaPorMes(calendarios)
+  const colunas = 1 + MESES_CURTOS.length
+
+  return (
+    <div className="g-calendario">
+      <CabecalhoDeBloco
+        titulo="Calendário de preventiva do motor, 2027"
+        subtitulo="vale o que vier primeiro: o km do intervalo ou o prazo em meses · km é estimativa pelo ritmo de cada placa"
+      />
+      <Tabela
+        cabecalho={[
+          <Th key="placa">Placa e regra</Th>,
+          ...MESES_CURTOS.map((mes) => <Th key={mes}>{mes}/27</Th>),
+        ]}
+      >
+        {planejadas.length === 0
+          ? (
+            <tr>
+              <Td colunas={colunas} vazio>
+                {base === 'Raposa'
+                  ? 'Nenhuma placa do plano 2027 está cadastrada nesta base'
+                  : 'O calendário 2027 está pronto só para a Raposa por enquanto'}
+              </Td>
+            </tr>
+          )
+          : (
+            <>
+              {planejadas.map((placa, i) => {
+                const calendario = calendarios[i]!
+                const veiculo = veiculos.find((v) => v.placa === placa.placa)
+                return (
+                  <tr key={placa.placa}>
+                    <Td>
+                      <span className="g-l13m g-forte">{placa.placa}</span>
+                      <div className="g-fraco">{veiculo?.modelo ?? VAZIO}</div>
+                      <div className="g-fraco">{placa.regra.rotulo}</div>
+                    </Td>
+                    {MESES_CURTOS.map((mes, m) => (
+                      <CelulaDoCalendario key={mes} calendario={calendario} mes={m + 1} />
+                    ))}
+                  </tr>
+                )
+              })}
+              <tr>
+                <Td>
+                  <span className="g-forte">Motores no mês</span>
+                  <div className="g-fraco">carga da oficina</div>
+                </Td>
+                {carga.map((quantos, m) => (
+                  <Td key={MESES_CURTOS[m]}>
+                    <span className={classes('g-forte', quantos >= CARGA_DE_ATENCAO && 'g-tom-atencao')}>
+                      {quantos === 0 ? VAZIO : String(quantos)}
+                    </span>
+                  </Td>
+                ))}
+              </tr>
+            </>
+          )}
+      </Tabela>
+      {planejadas.length === 0
+        ? null
+        : (
+          <div className="g-l13 g-fraco" style={{ padding: '16px 20px', display: 'grid', gap: 6 }}>
+            {planejadas.map((placa, i) => {
+              const depois = calendarios[i]!.depoisDe2027
+              return (
+                <div key={placa.placa}>
+                  {placa.placa} · última em {placa.ultimoMes} a {emKm(placa.ultimoKm)} km · {placa.motivo} ·
+                  seguinte depois de dez/27: {MESES_CURTOS[depois.mes - 1]}/{depois.ano}
+                </div>
+              )
+            })}
+            <div>Baterias, pneus e suspensão ainda não entram neste calendário.</div>
+          </div>
+        )}
+    </div>
+  )
+}
+
 // ---------- tela ----------
 
 type Vista = {
@@ -1094,6 +1237,7 @@ export default function Manutencao(): JSX.Element {
       veiculos={(plano.dados?.veiculos ?? []).filter((v) => v.base === baseAtual)}
       registros={todosOsRegistros}
     />,
+    <TabelaDoCalendario key="calendario" base={baseAtual} veiculos={veiculos} registros={todosOsRegistros} />,
   ][vista.aba]
 
   return (

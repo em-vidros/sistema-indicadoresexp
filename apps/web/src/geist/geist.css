@@ -530,6 +530,13 @@ body {
 
 .g-tabela td.g-vazio { @apply text-center; @apply [color:var(--g-gray-900)]; }
 
+/* O calendario da Manutencao tem doze colunas de mes: com 24px de cada lado elas nao cabem
+   na pagina, e o ano e justamente o que se quer ver de uma vez. So essa aba aperta o miolo. */
+.g-calendario .g-tabela th,
+.g-calendario .g-tabela td { @apply [padding:0_6px]; }
+.g-calendario .g-tabela th:first-child,
+.g-calendario .g-tabela td:first-child { @apply [padding-left:16px]; @apply [padding-right:12px]; }
+
 /* ---------- scroll-fade: o desvanecer das bordas ao rolar ----------
  *
  * Porte do `scroll-fade` do shadcn/ui (https://ui.shadcn.com/docs/utils/scroll-fade)
