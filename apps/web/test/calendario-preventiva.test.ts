@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  PLANO_2027_IMPERATRIZ,
   PLANO_2027_RAPOSA,
   calendarioDaPlaca,
   cargaPorMes,
   mesDe2027,
   mesesAteOProximo,
+  planoDaBase,
 } from '../src/js/calendario-preventiva.ts'
 
 function de(placa: string) {
@@ -112,5 +114,59 @@ describe('entrada ruim nao quebra o calendario', () => {
     expect(mesDe2027('15/03/2027')).toBeNull()
     expect(mesDe2027('2027-13-01')).toBeNull()
     expect(mesDe2027(null)).toBeNull()
+  })
+})
+
+describe('o calendario da Imperatriz', () => {
+  const itz = (placa: string, feitas: Array<{ mes: number; km: number | null }> = []) => {
+    const p = PLANO_2027_IMPERATRIZ.find((x) => x.placa === placa)
+    if (p === undefined) throw new Error(`placa fora do plano: ${placa}`)
+    return calendarioDaPlaca(p, feitas)
+  }
+
+  test('cada base tem o seu plano e base sem plano fica vazia', () => {
+    expect(planoDaBase('Raposa')).toBe(PLANO_2027_RAPOSA)
+    expect(planoDaBase('Imperatriz')).toBe(PLANO_2027_IMPERATRIZ)
+    expect(planoDaBase('Outra')).toEqual([])
+    expect(planoDaBase('')).toEqual([])
+  })
+
+  test('os Cargo, a SND9C34 e a SMR2H61 ja saem vencidos em janeiro', () => {
+    for (const placa of ['NXD4H26', 'NXB2H55', 'SND9C34', 'SMR2H61']) {
+      expect(itz(placa).celulas[0]).toMatchObject({ mes: 1, situacao: 'vencida' })
+    }
+  })
+
+  test('DMG9D41 e ROW4J37 ainda estao em dia: previsto, nao vencida', () => {
+    expect(itz('DMG9D41').celulas[0]).toMatchObject({ mes: 1, situacao: 'previsto' })
+    expect(itz('ROW4J37').celulas[0]).toMatchObject({ mes: 2, situacao: 'previsto' })
+  })
+
+  test('o Cargo, que roda uns 5.800 km por mes, repete a cada 3 meses (limite de 18.000 km)', () => {
+    expect(itz('NXD4H26').celulas.map((c) => c.mes)).toEqual([1, 4, 7, 10])
+    expect(mesesAteOProximo(PLANO_2027_IMPERATRIZ[0]!.regra, 5760)).toBe(3)
+  })
+
+  test('nenhum intervalo planejado passa do limite de km do fabricante com folga de 2,5%', () => {
+    for (const p of PLANO_2027_IMPERATRIZ) {
+      expect(mesesAteOProximo(p.regra, p.ritmo) * p.ritmo).toBeLessThanOrEqual(p.regra.km * 1.025)
+    }
+  })
+
+  test('a carga da oficina soma cinco motores em janeiro, julho e outubro', () => {
+    const carga = cargaPorMes(PLANO_2027_IMPERATRIZ.map((p) => calendarioDaPlaca(p)))
+    expect(carga).toEqual([5, 1, 1, 4, 1, 1, 5, 0, 1, 5, 1, 0])
+  })
+
+  test('preventiva de motor lancada em janeiro vira feita e o proximo sai dela', () => {
+    const cal = itz('NXD4H26', [{ mes: 1, km: 601000 }])
+    expect(cal.celulas[0]).toMatchObject({ mes: 1, situacao: 'realizado', km: 601000 })
+    expect(cal.celulas[1]).toMatchObject({ mes: 4, situacao: 'previsto' })
+  })
+
+  test('falha: mes invalido e ritmo zero nao quebram o calendario', () => {
+    expect(itz('NXB2H55', [{ mes: 0, km: 1 }, { mes: 13, km: 1 }]).celulas[0]).toMatchObject({ situacao: 'vencida' })
+    const semRitmo = { ...PLANO_2027_IMPERATRIZ[0]!, ritmo: 0 }
+    expect(calendarioDaPlaca(semRitmo).celulas.length).toBeGreaterThan(0)
   })
 })

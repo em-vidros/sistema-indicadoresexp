@@ -47,3 +47,10 @@ Como não há migração, não precisa de ponto de restauração do banco.
   seguinte, que pediria migração.
 - Baterias, pneus e suspensão não entram.
 - O km previsto é estimativa; reavaliar todo mês com o km real.
+
+## Acréscimo de 21/12/2026: calendário da Imperatriz
+
+- Mesmo desenho da Raposa, sem migração de banco e sem escrita. `planoDaBase(base)` escolhe o plano.
+- Regras: Cargo 18.000 km ou 6 meses (manual Ford, tabela severo/urbano; o modelo 2428 não consta no manual, só o 2429), VW 20.000 km ou 6 meses, Accelos 10.000 km ou 4 meses (regra dela; o manual permite 45.000 km).
+- **O km de 16/12/2026 da Imperatriz é ESTIMADO** (último km + ritmo de 2026). A tela avisa. Trocar `kmBase` e `ritmo` em `PLANO_2027_IMPERATRIZ` quando o km real chegar.
+- Backup: `Desktop\CLAUDE\backup-manutencao-2026-11-05\etapa-calendario-imperatriz`. Rollback igual ao da Raposa (workflow `rollback` ou `git revert`).

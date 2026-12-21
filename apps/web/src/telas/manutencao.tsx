@@ -58,7 +58,7 @@ import {
 import type { CorDeBadge, Opcao } from '../geist/primitivos.tsx'
 import { obterCadastro } from '../js/cadastro-api.ts'
 import {
-  PLANO_2027_RAPOSA,
+  planoDaBase,
   calendarioDaPlaca,
   cargaPorMes,
   mesDe2027,
@@ -994,7 +994,7 @@ function TabelaDoCalendario({ base, veiculos, registros }: {
   readonly registros: readonly Registro[]
 }): JSX.Element {
   const noBanco = new Set(veiculos.map((v) => v.placa))
-  const planejadas = PLANO_2027_RAPOSA.filter((p) => base === 'Raposa' && noBanco.has(p.placa))
+  const planejadas = planoDaBase(base).filter((p) => noBanco.has(p.placa))
   const calendarios = planejadas.map((p) => calendarioDaPlaca(p, realizadasDe2027(registros, p.placa)))
   const carga = cargaPorMes(calendarios)
   const colunas = 1 + MESES_CURTOS.length
@@ -1015,9 +1015,9 @@ function TabelaDoCalendario({ base, veiculos, registros }: {
           ? (
             <tr>
               <Td colunas={colunas} vazio>
-                {base === 'Raposa'
+                {planoDaBase(base).length > 0
                   ? 'Nenhuma placa do plano 2027 está cadastrada nesta base'
-                  : 'O calendário 2027 está pronto só para a Raposa por enquanto'}
+                  : 'O calendário 2027 está pronto só para a Raposa e a Imperatriz'}
               </Td>
             </tr>
           )
@@ -1068,6 +1068,12 @@ function TabelaDoCalendario({ base, veiculos, registros }: {
                 </div>
               )
             })}
+            {base === 'Imperatriz' && (
+              <div className="g-tom-atencao">
+                Imperatriz: o km de hoje é estimado pelo ritmo de 2026, não é leitura real. Quando o km real
+                chegar, os meses são refeitos.
+              </div>
+            )}
             <div>Baterias, pneus e suspensão ainda não entram neste calendário.</div>
           </div>
         )}

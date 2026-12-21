@@ -73,6 +73,34 @@ export const PLANO_2027_RAPOSA: readonly PlacaDoCalendario[] = [
   { placa: 'SMO2J13', regra: REGRA_ATEGO, ultimoKm: 147629, ultimoMes: 'ago/26', kmBase: 159833, ritmo: 3050, mesPlanejado: 4, motivo: 'por prazo (8 meses)' },
 ]
 
+const REGRA_CARGO: RegraMotor = { km: 18000, meses: 6, rotulo: '18.000 km ou 6 meses' }
+const REGRA_VW_ITZ: RegraMotor = { km: 20000, meses: 6, rotulo: '20.000 km ou 6 meses' }
+const REGRA_ACCELO_ITZ: RegraMotor = { km: 10000, meses: 4, rotulo: '10.000 km ou 4 meses' }
+
+/**
+ * A Imperatriz. Diferente da Raposa, o km de 16/12/2026 aqui e ESTIMADO (ultimo km mais o ritmo
+ * de 2026 vezes os meses desde a ultima preventiva), porque a leitura real ainda nao chegou. Os
+ * meses do plano dela foram refeitos pelo km: o Cargo segue o manual da Ford (18.000 km, tabela
+ * severo/urbano), a VW o do fabricante (20.000 km, Grupo III) e os Accelos ficam na regra mais
+ * rigida dela (10.000 km ou 4 meses; o manual permite ate 45.000 km). Quando o km real entrar,
+ * trocar `kmBase` e `ritmo` de cada placa.
+ */
+export const PLANO_2027_IMPERATRIZ: readonly PlacaDoCalendario[] = [
+  { placa: 'NXD4H26', regra: REGRA_CARGO, ultimoKm: 574168, ultimoMes: 'ago/26', kmBase: 600088, ritmo: 5760, mesPlanejado: 1, motivo: 'já passou de 18.000 km (estimado)' },
+  { placa: 'NXB2H55', regra: REGRA_CARGO, ultimoKm: 562215, ultimoMes: 'ago/26', kmBase: 588855, ritmo: 5920, mesPlanejado: 1, motivo: 'já passou de 18.000 km (estimado)' },
+  { placa: 'SND9C34', regra: REGRA_VW_ITZ, ultimoKm: 61125, ultimoMes: 'ago/26', kmBase: 84795, ritmo: 5260, mesPlanejado: 1, motivo: 'já passou de 20.000 km (estimado)' },
+  { placa: 'SMR2H61', regra: REGRA_ACCELO_ITZ, ultimoKm: 100373, ultimoMes: 'ago/26', kmBase: 113873, ritmo: 3000, mesPlanejado: 1, motivo: 'já passou do prazo de 4 meses (estimado)' },
+  { placa: 'DMG9D41', regra: REGRA_ACCELO_ITZ, ultimoKm: 184705, ultimoMes: 'nov/26', kmBase: 190105, ritmo: 3600, mesPlanejado: 1, motivo: '10.000 km por volta do fim de janeiro' },
+  { placa: 'ROW4J37', regra: REGRA_VW_ITZ, ultimoKm: 222634, ultimoMes: 'nov/26', kmBase: 230284, ritmo: 5100, mesPlanejado: 2, motivo: '20.000 km por volta do fim de fevereiro' },
+]
+
+/** O plano de cada base. Base sem plano mostra o aviso na tela. */
+export function planoDaBase(base: string): readonly PlacaDoCalendario[] {
+  if (base === 'Raposa') return PLANO_2027_RAPOSA
+  if (base === 'Imperatriz') return PLANO_2027_IMPERATRIZ
+  return []
+}
+
 /**
  * Quantos meses ate o proximo servico, a partir de um servico feito. Vale o menor entre o
  * intervalo de km e o prazo, arredondado ao mes mais proximo. Se o arredondamento passaria
