@@ -15,27 +15,28 @@
 :root {
   --g-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   /* Cor: a escala do Geist (100-300 fundo, 400-600 borda, 700 solido, 900-1000 texto)
-     com os hex do brandbook EM Vidros. */
+     nos tons do painel de administracao (pedido da Livia, 22/12/2026): azul no destaque
+     e cinzas frios. Os nomes "teal" ficaram, o tom e azul. */
   --g-bg-100: #FFFFFF;
-  --g-bg-200: #FAF9F7;
-  --g-gray-100: #F4F2EE;
-  --g-gray-200: #EEEBE5;
-  --g-gray-300: #E8E5DE;
-  --g-gray-400: #E4E1D8;
-  --g-gray-500: #D8D5CE;
-  --g-gray-600: #C9C5BB;
-  --g-gray-700: #8A8A8A;
-  --g-gray-900: #6B6B6B;
-  --g-gray-1000: #414141;
-  --g-teal-700: #2F646A;
-  --g-teal-600: #63B5AF;
-  --g-teal-200: #E8F1F0;
-  --g-green-700: #4A7C59;
-  --g-green-200: #E7EFE9;
-  --g-amber-700: #B07A2A;
-  --g-amber-200: #F6EDDD;
-  --g-red-700: #B4552E;
-  --g-red-200: #F5E6DF;
+  --g-bg-200: #F3F5F9;
+  --g-gray-100: #EEF1F6;
+  --g-gray-200: #E7EBF2;
+  --g-gray-300: #E2E7EF;
+  --g-gray-400: #DDE2EB;
+  --g-gray-500: #CBD3DF;
+  --g-gray-600: #B6C0CF;
+  --g-gray-700: #7D8796;
+  --g-gray-900: #5C6675;
+  --g-gray-1000: #1F2937;
+  --g-teal-700: #0B5ED7;
+  --g-teal-600: #3D8BFD;
+  --g-teal-200: #E7F1FF;
+  --g-green-700: #146C43;
+  --g-green-200: #D1E7DD;
+  --g-amber-700: #8A5A00;
+  --g-amber-200: #FFF3CD;
+  --g-red-700: #B02A37;
+  --g-red-200: #F8D7DA;
 
   --g-sans: 'Geist', system-ui, sans-serif;
   --g-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
@@ -118,6 +119,24 @@ body {
   @apply sticky;
   @apply [top:0];
 }
+
+/* Menu lateral azul-marinho. Os tokens sao trocados so dentro do trilho, entao itens,
+   seletor de base e menu da conta herdam o escuro sem regra propria. */
+.g-trilho {
+  --g-bg-100: #16213A;
+  --g-gray-100: #1C2942;
+  --g-gray-200: #26344F;
+  --g-gray-400: #2A3854;
+  --g-gray-500: #3A4966;
+  --g-gray-900: #9AA8C0;
+  --g-gray-1000: #F1F5F9;
+  --g-anel: 0 0 0 1px var(--g-gray-400);
+  --g-sombra-menu: 0 0 0 1px var(--g-gray-500), 0 8px 24px rgba(0, 0, 0, .35);
+  @apply [background:#0F172A];
+  @apply [color:var(--g-gray-1000)];
+}
+
+.g-trilho .g-marca { @apply [background:#FFFFFF]; }
 
 .g-painel {
   @apply [flex:1_1_auto];
