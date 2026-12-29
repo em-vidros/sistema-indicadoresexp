@@ -65,7 +65,7 @@ const CAMADAS: Camada[] = [
   {
     nome: 'server',
     arquivos: 'apps/server/src/**/*.ts',
-    permite: [/^hono(\/|$)/, /^@ind\/(core|db|auth)/, /^zod$/, /^node:/, /^@vercel\/blob$/],
+    permite: [/^hono(\/|$)/, /^@hono\//, /^@ind\/(core|db|auth)/, /^zod$/, /^node:/, /^@vercel\/blob$/],
     // `@vercel/blob` esta nomeado, nao coberto por um curinga de `@vercel/*`. E o
     // adaptador de arquivo remoto que a publicacao na Vercel exige, e adaptador e
     // exatamente o que a raiz de composicao pode conhecer. A porta que ele
