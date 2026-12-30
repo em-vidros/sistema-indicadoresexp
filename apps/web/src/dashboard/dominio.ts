@@ -7,6 +7,7 @@
  * Nada aqui desenha. `faixaDe` e a unica funcao que olha para a tela, e mesmo ela devolve
  * a faixa em que o numero caiu, e nao a classe de CSS que a faixa vira.
  */
+import { hojeISO } from '../app/data.ts'
 import type { Registro } from '../js/registros-api.ts'
 import type { Tom } from '../geist/primitivos.tsx'
 
@@ -187,6 +188,20 @@ export function mesesComRegistro(itens: readonly Item[], base: string): string[]
   return [...meses].sort().reverse()
 }
 
+/**
+ * O dia do registro no calendario de quem olha. Data pura fica como texto: `new Date` a leria
+ * como meia-noite em UTC, que no Brasil ainda e o dia anterior. So o instante passa por fuso.
+ */
+function diaDe(quando: string): string {
+  return quando.length > 10 ? hojeISO(new Date(quando)) : quando
+}
+
+/** A segunda-feira da semana de `agora`, ou de `semanasAtras` semanas antes. */
+function segundaDaSemana(agora: Date, semanasAtras = 0): string {
+  const desdeSegunda = (agora.getDay() + 6) % 7
+  return hojeISO(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - desdeSegunda - 7 * semanasAtras))
+}
+
 export function filtrarDados(itens: readonly Item[], base: string, periodo: Periodo, mes: string | null = null): Item[] {
   // Um mes escolhido vale no lugar do periodo: `quando` comeca com `AAAA-MM-DD`, entao o
   // mes do registro e o inicio do texto, sem passar por `Date` e por fuso.
@@ -194,32 +209,17 @@ export function filtrarDados(itens: readonly Item[], base: string, periodo: Peri
     return itens.filter((item) => (base === 'todas' || item.base === base) && item.quando.slice(0, 7) === mes)
   }
   const agora = new Date()
-
-  let inicio: Date
-  if (periodo === 'semana') {
-    inicio = new Date(agora)
-    inicio.setDate(agora.getDate() - agora.getDay() + (agora.getDay() === 0 ? -6 : 1))
-    inicio.setHours(0, 0, 0, 0)
-  } else if (periodo === 'ultima_semana') {
-    inicio = new Date(agora)
-    inicio.setDate(agora.getDate() - agora.getDay() + (agora.getDay() === 0 ? -13 : -6))
-    inicio.setHours(0, 0, 0, 0)
-    const fim = new Date(inicio)
-    fim.setDate(fim.getDate() + 7)
-    return itens.filter((item) => {
-      if (base !== 'todas' && item.base !== base) return false
-      const quando = new Date(item.quando)
-      return quando >= inicio && quando < fim
-    })
-  } else if (periodo === 'mes') {
-    inicio = new Date(agora.getFullYear(), agora.getMonth(), 1)
-  } else {
-    inicio = new Date('2020-01-01')
-  }
+  const inicio =
+    periodo === 'semana' ? segundaDaSemana(agora)
+    : periodo === 'ultima_semana' ? segundaDaSemana(agora, 1)
+    : periodo === 'mes' ? `${hojeISO(agora).slice(0, 7)}-01`
+    : '2020-01-01'
+  const fim = periodo === 'ultima_semana' ? segundaDaSemana(agora) : null
 
   return itens.filter((item) => {
     if (base !== 'todas' && item.base !== base) return false
-    return new Date(item.quando) >= inicio
+    const dia = diaDe(item.quando)
+    return dia >= inicio && (fim === null || dia < fim)
   })
 }
 
@@ -367,22 +367,18 @@ export function semanasDoGrafico(
 ): Array<{ label: string; pct: number | null }> {
   const semanas: Array<{ label: string; pct: number | null }> = []
   const viagens = dados.filter((d) => d.tipo === 'viagem')
+  const agora = new Date()
   for (let i = quantas - 1; i >= 0; i--) {
-    const d = new Date()
-    d.setDate(d.getDate() - i * 7)
-    const ini = new Date(d)
-    ini.setDate(d.getDate() - d.getDay() + (d.getDay() === 0 ? -6 : 1))
-    ini.setHours(0, 0, 0, 0)
-    const fim = new Date(ini)
-    fim.setDate(ini.getDate() + 7)
+    const inicio = segundaDaSemana(agora, i)
+    const fim = segundaDaSemana(agora, i - 1)
     const daSemana = viagens.filter((v) => {
-      const quando = new Date(v.dataSaida || v.quando)
-      return quando >= ini && quando < fim
+      const dia = diaDe(v.dataSaida || v.quando)
+      return dia >= inicio && dia < fim
     })
     const carga = daSemana.reduce((s, v) => s + v.valorCarga, 0)
     const custo = daSemana.reduce((s, v) => s + v.custoViagem, 0)
     semanas.push({
-      label: ini.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+      label: diaMes(inicio),
       pct: carga > 0 ? (custo / carga) * 100 : null,
     })
   }

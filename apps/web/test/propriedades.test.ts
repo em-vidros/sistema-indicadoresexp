@@ -2,12 +2,12 @@
  * Cada defeito ja consertado na tela, dito como regra que vale para qualquer entrada, e nao so
  * para o exemplo que apareceu. O que ainda falha esta em `contraexemplos.test.ts`.
  */
-import { describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test'
 import fc from 'fast-check'
 import { hojeISO } from '../src/app/data.ts'
 import { agruparAbastecimentos } from '../src/dashboard/abastecimentos.ts'
 import { erroDeNumero, lerDinheiro, lerNumero } from '../src/dashboard/digitado.ts'
-import { diaMes, filtrarDados, indicadoresDeCusto, lerItem, pontualidadeDe } from '../src/dashboard/dominio.ts'
+import { diaMes, filtrarDados, indicadoresDeCusto, lerItem, pontualidadeDe, semanasDoGrafico } from '../src/dashboard/dominio.ts'
 import { dataDoExcel, linhaDoExcel } from '../src/dashboard/excel-viagens.ts'
 import { BASES, PERIODOS, consultaDe, ehMes, lerFiltros, mesAnterior } from '../src/dashboard/filtros.ts'
 import type { Base, Periodo } from '../src/dashboard/filtros.ts'
@@ -97,6 +97,56 @@ describe('datas', () => {
       expect(new Date(`${inicio}T00:00:00Z`).toISOString().slice(0, 10)).toBe(inicio)
       expect(meses(hoje) - meses(inicio)).toBe(n)
     }))
+  })
+})
+
+// A viagem de segunda sumia de "Esta semana" e a do dia 1 de "Este mes", porque a data pura era
+// lida em UTC. O calendario esperado e refeito aqui so com UTC, sem passar pelo fuso da tela.
+describe('periodos do painel no fuso da pessoa', () => {
+  const fusoAntes = process.env['TZ']
+  beforeEach(() => {
+    process.env['TZ'] = 'America/Fortaleza'
+  })
+  afterEach(() => {
+    setSystemTime()
+    process.env['TZ'] = fusoAntes ?? 'UTC'
+  })
+
+  const DIA = 86_400_000
+  const mais = (d: string, n: number) => new Date(Date.parse(d) + n * DIA).toISOString().slice(0, 10)
+  const segundaDe = (d: string) => mais(d, -((new Date(d).getUTCDay() + 6) % 7))
+  const viagemDe = (data_saida: string) => lerItem({ tipo: 'viagem', base: 'Raposa', data_saida, valor_carga: 100, custo_viagem: 10 })
+  /** Um hoje, a hora local dele e uma viagem ate 40 dias para cada lado. */
+  const caso = fc.tuple(dia, fc.nat(23), fc.integer({ min: -40, max: 40 }))
+  const relogio = (hoje: string, hora: number) => setSystemTime(new Date(`${hoje}T${String(hora).padStart(2, '0')}:30:00-03:00`))
+
+  test('cada periodo comeca no seu primeiro dia, a qualquer hora', () => {
+    fc.assert(fc.property(caso, ([hoje, hora, delta]) => {
+      relogio(hoje, hora)
+      const d = mais(hoje, delta)
+      const entra = (p: Periodo) => filtrarDados([viagemDe(d)], 'todas', p).length === 1
+      const segunda = segundaDe(hoje)
+      expect(entra('semana')).toBe(d >= segunda)
+      expect(entra('ultima_semana')).toBe(d >= mais(segunda, -7) && d < segunda)
+      expect(entra('mes')).toBe(d >= `${hoje.slice(0, 7)}-01`)
+    }), { numRuns: 1000 })
+  })
+
+  test('o grafico poe a viagem na semana dela, e em nenhuma outra', () => {
+    fc.assert(fc.property(caso, ([hoje, hora, delta]) => {
+      relogio(hoje, hora)
+      const d = mais(hoje, delta)
+      const atras = (Date.parse(segundaDe(hoje)) - Date.parse(segundaDe(d))) / DIA / 7
+      const semanas = semanasDoGrafico([viagemDe(d)])
+      expect(semanas.flatMap((s, i) => (s.pct === null ? [] : [7 - i]))).toEqual(atras >= 0 && atras < 8 ? [atras] : [])
+    }), { numRuns: 500 })
+  })
+
+  test('registro sem data propria vale pelo dia local do instante em que entrou', () => {
+    relogio('2026-09-16', 12)
+    const doInstante = (registrado_em: string) => filtrarDados([lerItem({ tipo: 'viagem', base: 'Raposa', registrado_em })], 'todas', 'semana')
+    expect(doInstante('2026-09-14T03:00:00.000Z')).toHaveLength(1)
+    expect(doInstante('2026-09-14T02:59:00.000Z')).toHaveLength(0)
   })
 })
 
