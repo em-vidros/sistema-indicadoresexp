@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { CAMINHOS_DA_SPA, REDIRECIONADOS } from '../src/caminhos.ts'
 import { cookieDaLivia, NAVEGACAO, pedir } from './ajuda.ts'
 
 /** A mesma raiz que `paginas.ts` calcula, e da mesma profundidade de pasta. */
-const RAIZ = resolve(new URL('../../web/dist/', import.meta.url).pathname)
+const RAIZ = fileURLToPath(new URL('../../web/dist', import.meta.url))
 
 /**
  * A tela de login esta na lista, mas nao pede sessao: o portao manda quem ja entrou de

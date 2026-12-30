@@ -1,5 +1,6 @@
-import { and, desc, eq, gte, inArray, isNull, lte, lt, max, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, lt, max, or, sql } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { usuarioTipo } from '../schema/auth.ts'
 import { base, colaborador, rota, veiculo } from '../schema/cadastro.ts'
 import { itemPreventivo, tipoPreventivo } from '../schema/preventiva.ts'
@@ -9,16 +10,16 @@ import { diaMesDe } from './atividades-texto.ts'
 import { mesEstaFechado } from './fechamento.ts'
 import { lerPermissao } from './permissao.ts'
 
-export class RegistroInvalido extends Error {
-  constructor(message: string, readonly proibido = false) {
-    super(message)
+export class RegistroInvalido extends Recusa {
+  constructor(message: string, proibido = false) {
+    super(message, proibido ? 403 : 400)
   }
 }
 
 /** O registro que a tela quer editar nao existe mais, ou ja foi apagado. */
-export class RegistroAusente extends RegistroInvalido {
+export class RegistroAusente extends Recusa {
   constructor() {
-    super('registro não encontrado')
+    super('registro não encontrado', 404)
   }
 }
 
@@ -100,10 +101,6 @@ export type EntradaQuebra = {
 }
 
 export type EntradaRegistro = EntradaViagem | EntradaAbastecimento | EntradaManutencao | EntradaQuebra
-
-export async function salvarViagem(db: Db, usuarioId: string, entrada: EntradaViagem) {
-  return db.transaction((tx) => salvarViagemEm(tx, usuarioId, entrada))
-}
 
 type Escritor = Parameters<Parameters<Db['transaction']>[0]>[0]
 
@@ -299,12 +296,45 @@ export function salvarRegistros(db: Db, usuarioId: string, entradas: EntradaRegi
   })
 }
 
-export async function listarRegistros(db: Db, usuarioId: string, nomeBase?: string) {
-  const basesPermitidas = await basesDoUsuario(db, usuarioId)
-  const basesFiltradas = nomeBase ? basesPermitidas.filter((item) => item.nome === nomeBase) : basesPermitidas
-  if (nomeBase && basesFiltradas.length === 0) throw new RegistroInvalido('base não permitida', true)
-  const ids = basesFiltradas.map((item) => item.id)
+/** As bases que a leitura alcanca: todas as da pessoa, ou so a pedida. */
+export async function basesDaListagem(db: Leitor, usuarioId: string, nomeBase?: string): Promise<string[]> {
+  const permitidas = await basesDoUsuario(db, usuarioId)
+  const filtradas = nomeBase ? permitidas.filter((item) => item.nome === nomeBase) : permitidas
+  if (nomeBase && filtradas.length === 0) throw new RegistroInvalido('base não permitida', true)
+  return filtradas.map((item) => item.id)
+}
+
+/**
+ * Muda quando qualquer linha que a listagem le muda, e custa uma fracao da listagem.
+ *
+ * O Postgres da um `xmin` novo a cada versao de linha, entao o hash do par (id, xmin) somado
+ * na tabela enxerga insercao, edicao e exclusao, inclusive a feita por SQL na mao, sem depender
+ * de alguem lembrar de `atualizado_em`. Quem usa como ETag le a revisao ANTES dos dados: uma
+ * gravacao no meio entrega dado novo com revisao velha, que so custa uma leitura a mais.
+ */
+export async function revisaoDosRegistros(db: Pick<Db, 'execute'>): Promise<string> {
+  const partes = [viagem, abastecimento, abastecimentoParada, manutencao, quebra, base, veiculo, colaborador, rota].map(
+    (tabela) => sql`(select count(*) || ':' || coalesce(sum(uuid_hash_extended(id, xmin::text::bigint)), 0) from ${tabela})`,
+  )
+  const [linha] = await db.execute<{ revisao: string }>(sql`select concat_ws('|', ${sql.join(partes, sql`, `)}) as revisao`)
+  return linha!.revisao
+}
+
+export async function listarRegistros(db: Db, ids: string[]) {
   if (ids.length === 0) return []
+  // Soma de todos os abastecimentos da viagem (ate 3 postos) e o valor medio do litro (gasto
+  // total / litros total), para a media km/L e o Excel fecharem com a viagem inteira.
+  const daViagem = db
+    .select({
+      viagemId: abastecimento.viagemId,
+      litros: sql<string | null>`sum(${abastecimentoParada.litros})`.as('litros_da_viagem'),
+      vlLitro: sql<string | null>`case when sum(${abastecimentoParada.litros}) > 0 then round(sum(${abastecimentoParada.valorTotal}) / sum(${abastecimentoParada.litros}), 3) end`.as('vl_litro_da_viagem'),
+    })
+    .from(abastecimento)
+    .innerJoin(abastecimentoParada, eq(abastecimentoParada.abastecimentoId, abastecimento.id))
+    .where(and(isNotNull(abastecimento.viagemId), isNull(abastecimento.apagadoEm)))
+    .groupBy(abastecimento.viagemId)
+    .as('da_viagem')
 
   const [viagens, abastecimentos, manutencoes, quebras] = await Promise.all([
     db
@@ -333,27 +363,15 @@ export async function listarRegistros(db: Db, usuarioId: string, nomeBase?: stri
         observacao: viagem.observacao,
         atraso_min: viagem.atrasoMin,
         registrado_em: viagem.criadoEm,
-        // Soma de todos os abastecimentos da viagem (ate 3 postos) e o valor medio do litro
-        // (gasto total / litros total), pra media km/L e o Excel fecharem com a viagem inteira.
-        // "viagem"."id" escrito por extenso: o drizzle tira o nome da tabela de uma coluna
-        // dentro de `sql`, e um "id" solto apontaria para o abastecimento da subconsulta.
-        litros: sql<string | null>`(
-          select sum(p.litros) from abastecimento_parada p
-          join abastecimento a on a.id = p.abastecimento_id
-          where a.viagem_id = "viagem"."id" and a.apagado_em is null
-        )`,
-        vl_litro: sql<string | null>`(
-          select case when sum(p.litros) > 0 then round(sum(p.valor_total) / sum(p.litros), 3) end
-          from abastecimento_parada p
-          join abastecimento a on a.id = p.abastecimento_id
-          where a.viagem_id = "viagem"."id" and a.apagado_em is null
-        )`,
+        litros: daViagem.litros,
+        vl_litro: daViagem.vlLitro,
       })
       .from(viagem)
       .innerJoin(base, eq(base.id, viagem.baseId))
       .innerJoin(veiculo, eq(veiculo.id, viagem.veiculoId))
       .innerJoin(colaborador, eq(colaborador.id, viagem.motoristaId))
       .innerJoin(rota, eq(rota.id, viagem.rotaId))
+      .leftJoin(daViagem, eq(daViagem.viagemId, viagem.id))
       .where(and(inArray(viagem.baseId, ids), isNull(viagem.apagadoEm)))
       .orderBy(desc(viagem.criadoEm)),
     db
@@ -422,6 +440,11 @@ export async function listarRegistros(db: Db, usuarioId: string, nomeBase?: stri
       .where(and(inArray(quebra.baseId, ids), isNull(quebra.apagadoEm))),
   ])
 
+  const paradasPorGrupo = new Map<string, number>()
+  for (const { abastecimento_id } of abastecimentos) {
+    paradasPorGrupo.set(abastecimento_id, (paradasPorGrupo.get(abastecimento_id) ?? 0) + 1)
+  }
+
   const saida = viagens.map((linha) => ({
     ...linha,
     tipo: 'viagem' as const,
@@ -440,7 +463,7 @@ export async function listarRegistros(db: Db, usuarioId: string, nomeBase?: stri
     ...linha,
     tipo: 'abastecimento',
     slot: linha.ordem === 1 ? 'Saída' : linha.ordem === 2 ? 'Interior' : 'Chegada',
-    viagem_longa: abastecimentos.filter((item) => item.abastecimento_id === linha.abastecimento_id).length > 1,
+    viagem_longa: paradasPorGrupo.get(linha.abastecimento_id)! > 1,
     litros: Number(linha.litros),
     vl_litro: Number(linha.vl_litro),
     valor_total: Number(linha.valor_total),
@@ -462,7 +485,8 @@ export async function listarRegistros(db: Db, usuarioId: string, nomeBase?: stri
     pct_quebra: Number(linha.pct_quebra),
     registrado_em: linha.registrado_em.toISOString(),
   })))
-  return saida.sort((a, b) => b.registrado_em.localeCompare(a.registrado_em))
+  // ISO em UTC tem largura fixa: a ordem do texto e a do instante.
+  return saida.sort((a, b) => (a.registrado_em < b.registrado_em ? 1 : a.registrado_em > b.registrado_em ? -1 : 0))
 }
 
 type Leitor = Pick<Db, 'select'>
@@ -636,6 +660,27 @@ async function salvarQuebraEm(tx: Escritor, usuarioId: string, entrada: EntradaQ
   return { ...salva, tipo: 'quebra' as const }
 }
 
+/** A tabela de cada tipo e a coluna que diz a que dia o lancamento pertence. */
+const TABELAS = {
+  viagem: { tabela: viagem, data: viagem.dataSaida },
+  abastecimento: { tabela: abastecimento, data: abastecimento.data },
+  manutencao: { tabela: manutencao, data: manutencao.dataEntrada },
+  quebra: { tabela: quebra, data: quebra.data },
+}
+
+/** O registro existe, esta de pe e a pessoa pode mexer nele no mes em que ele esta. Devolve o retrato. */
+async function exigirRegistro(tx: Escritor, usuarioId: string, tipo: EntradaRegistro['tipo'], id: string) {
+  const { tabela, data } = TABELAS[tipo]
+  const [atual] = await tx
+    .select({ nome: base.nome, data })
+    .from(tabela)
+    .innerJoin(base, eq(base.id, tabela.baseId))
+    .where(and(eq(tabela.id, id), isNull(tabela.apagadoEm)))
+  if (!atual) throw new RegistroAusente()
+  await contextoPermitido(tx, usuarioId, atual.nome, tipo, atual.data)
+  return await descreverRegistro(tx, tipo, id)
+}
+
 /**
  * A edicao de um lancamento ja gravado, pela tela de registro.
  *
@@ -662,59 +707,25 @@ export async function atualizarRegistro(
     // O mes fechado e cobrado duas vezes: aqui, sobre a data onde o registro esta hoje (quem
     // nao pode editar um marco fechado nao pode so porque mudou a data para abril), e de novo
     // dentro de `valoresDaX`, sobre a data nova que a tela mandou (contextoPermitido la dentro).
+    const antes = await exigirRegistro(tx, usuarioId, primeira.tipo, id)
     if (primeira.tipo === 'viagem') {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: viagem.dataSaida })
-        .from(viagem)
-        .innerJoin(base, eq(base.id, viagem.baseId))
-        .where(and(eq(viagem.id, id), isNull(viagem.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'viagem', atual.data)
-      const antes = await descreverRegistro(tx, 'viagem', id)
       const valores = await valoresDaViagem(tx, usuarioId, primeira)
       await tx.update(viagem).set({ ...valores, ...marca }).where(eq(viagem.id, id))
       await sincronizarAbastecimentoDaViagem(tx, usuarioId, primeira, id, valores)
-      await registrarAlteracao(tx, usuarioId, 'viagem', id, antes)
     } else if (primeira.tipo === 'manutencao') {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: manutencao.dataEntrada })
-        .from(manutencao)
-        .innerJoin(base, eq(base.id, manutencao.baseId))
-        .where(and(eq(manutencao.id, id), isNull(manutencao.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'manutencao', atual.data)
-      const antes = await descreverRegistro(tx, 'manutencao', id)
       const valores = await valoresDaManutencao(tx, usuarioId, primeira)
       await tx.update(manutencao).set({ ...valores, ...marca }).where(eq(manutencao.id, id))
-      await registrarAlteracao(tx, usuarioId, 'manutencao', id, antes)
     } else if (primeira.tipo === 'quebra') {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: quebra.data })
-        .from(quebra)
-        .innerJoin(base, eq(base.id, quebra.baseId))
-        .where(and(eq(quebra.id, id), isNull(quebra.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'quebra', atual.data)
-      const antes = await descreverRegistro(tx, 'quebra', id)
       const valores = await valoresDaQuebra(tx, usuarioId, primeira)
       await tx.update(quebra).set({ ...valores, ...marca }).where(eq(quebra.id, id))
-      await registrarAlteracao(tx, usuarioId, 'quebra', id, antes)
     } else {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: abastecimento.data })
-        .from(abastecimento)
-        .innerJoin(base, eq(base.id, abastecimento.baseId))
-        .where(and(eq(abastecimento.id, id), isNull(abastecimento.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'abastecimento', atual.data)
-      const antes = await descreverRegistro(tx, 'abastecimento', id)
       const paradasNovas = entradas.filter((e): e is EntradaAbastecimento => e.tipo === 'abastecimento')
       const { cabecalho, paradas } = await valoresDoAbastecimento(tx, usuarioId, paradasNovas)
       await tx.update(abastecimento).set({ ...cabecalho, ...marca }).where(eq(abastecimento.id, id))
       await tx.delete(abastecimentoParada).where(eq(abastecimentoParada.abastecimentoId, id))
       await tx.insert(abastecimentoParada).values(paradas.map((parada) => ({ ...parada, abastecimentoId: id })))
-      await registrarAlteracao(tx, usuarioId, 'abastecimento', id, antes)
     }
+    await registrarAlteracao(tx, usuarioId, primeira.tipo, id, antes)
     return { id, tipo: primeira.tipo }
   })
 }
@@ -735,57 +746,17 @@ export async function apagarRegistro(
   const marca = { apagadoEm: agora, atualizadoPor: usuarioId, atualizadoEm: agora }
 
   await db.transaction(async (tx) => {
+    const antes = await exigirRegistro(tx, usuarioId, tipo, id)
+    const { tabela } = TABELAS[tipo]
+    await tx.update(tabela).set(marca).where(eq(tabela.id, id))
+    await registrarExclusao(tx, usuarioId, tipo, id, antes)
+    // Soft-delete nao aciona o `onDelete: cascade` do FK: o abastecimento embutido precisa ser
+    // apagado junto, senao sobrevive sozinho no historico sem a viagem dele.
     if (tipo === 'viagem') {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: viagem.dataSaida })
-        .from(viagem)
-        .innerJoin(base, eq(base.id, viagem.baseId))
-        .where(and(eq(viagem.id, id), isNull(viagem.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'viagem', atual.data)
-      const antes = await descreverRegistro(tx, 'viagem', id)
-      await tx.update(viagem).set(marca).where(eq(viagem.id, id))
-      await registrarExclusao(tx, usuarioId, 'viagem', id, antes)
-      // Soft-delete nao aciona o `onDelete: cascade` do FK -- esse so dispara num DELETE
-      // fisico, que esta casa nunca faz. O abastecimento embutido precisa ser apagado
-      // explicitamente junto, senao sobrevive sozinho no historico sem a viagem dele.
       await tx
         .update(abastecimento)
         .set(marca)
         .where(and(eq(abastecimento.viagemId, id), isNull(abastecimento.apagadoEm)))
-    } else if (tipo === 'manutencao') {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: manutencao.dataEntrada })
-        .from(manutencao)
-        .innerJoin(base, eq(base.id, manutencao.baseId))
-        .where(and(eq(manutencao.id, id), isNull(manutencao.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'manutencao', atual.data)
-      const antes = await descreverRegistro(tx, 'manutencao', id)
-      await tx.update(manutencao).set(marca).where(eq(manutencao.id, id))
-      await registrarExclusao(tx, usuarioId, 'manutencao', id, antes)
-    } else if (tipo === 'quebra') {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: quebra.data })
-        .from(quebra)
-        .innerJoin(base, eq(base.id, quebra.baseId))
-        .where(and(eq(quebra.id, id), isNull(quebra.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'quebra', atual.data)
-      const antes = await descreverRegistro(tx, 'quebra', id)
-      await tx.update(quebra).set(marca).where(eq(quebra.id, id))
-      await registrarExclusao(tx, usuarioId, 'quebra', id, antes)
-    } else {
-      const [atual] = await tx
-        .select({ nome: base.nome, data: abastecimento.data })
-        .from(abastecimento)
-        .innerJoin(base, eq(base.id, abastecimento.baseId))
-        .where(and(eq(abastecimento.id, id), isNull(abastecimento.apagadoEm)))
-      if (!atual) throw new RegistroAusente()
-      await contextoPermitido(tx, usuarioId, atual.nome, 'abastecimento', atual.data)
-      const antes = await descreverRegistro(tx, 'abastecimento', id)
-      await tx.update(abastecimento).set(marca).where(eq(abastecimento.id, id))
-      await registrarExclusao(tx, usuarioId, 'abastecimento', id, antes)
     }
   })
 }
@@ -825,42 +796,15 @@ export async function apagarRegistrosDoDia(
 
     const agora = new Date()
     const marca = { apagadoEm: agora, atualizadoPor: usuarioId, atualizadoEm: agora }
-    const [viagens, abastecimentos, manutencoes, quebras] = await Promise.all([
-      tx
-        .update(viagem)
+    const por_tipo: ApagadosPorTipo = { viagem: 0, abastecimento: 0, manutencao: 0, quebra: 0 }
+    for (const tipo of TIPOS) {
+      const { tabela, data: dia } = TABELAS[tipo]
+      const linhas = await tx
+        .update(tabela)
         .set(marca)
-        .where(and(eq(viagem.baseId, baseId), eq(viagem.dataSaida, data), isNull(viagem.apagadoEm)))
-        .returning({ id: viagem.id }),
-      tx
-        .update(abastecimento)
-        .set(marca)
-        .where(and(
-          eq(abastecimento.baseId, baseId),
-          eq(abastecimento.data, data),
-          isNull(abastecimento.apagadoEm),
-        ))
-        .returning({ id: abastecimento.id }),
-      tx
-        .update(manutencao)
-        .set(marca)
-        .where(and(
-          eq(manutencao.baseId, baseId),
-          eq(manutencao.dataEntrada, data),
-          isNull(manutencao.apagadoEm),
-        ))
-        .returning({ id: manutencao.id }),
-      tx
-        .update(quebra)
-        .set(marca)
-        .where(and(eq(quebra.baseId, baseId), eq(quebra.data, data), isNull(quebra.apagadoEm)))
-        .returning({ id: quebra.id }),
-    ])
-
-    const por_tipo = {
-      viagem: viagens.length,
-      abastecimento: abastecimentos.length,
-      manutencao: manutencoes.length,
-      quebra: quebras.length,
+        .where(and(eq(tabela.baseId, baseId), eq(dia, data), isNull(tabela.apagadoEm)))
+        .returning({ id: tabela.id })
+      por_tipo[tipo] = linhas.length
     }
     const apagados = Object.values(por_tipo).reduce((soma, item) => soma + item, 0)
     // Uma linha por tipo, e nao uma por lancamento: o dia inteiro some de uma vez, e a lista
@@ -881,8 +825,7 @@ export async function apagarRegistrosDoDia(
 }
 
 /**
- * As bases do usuario no vocabulario do registro, onde a recusa so tem duas
- * formas e a de 403 e o booleano `proibido`. A leitura em si mora em
+ * As bases do usuario, com a recusa no vocabulario do registro. A leitura mora em
  * `permissao.ts`, que e a mesma para os quatro dominios.
  */
 async function basesDoUsuario(db: Leitor, usuarioId: string) {
@@ -956,6 +899,66 @@ async function lerAvulso(db: Leitor, abastecimentoId: string) {
   return { ...cabecalho, paradas }
 }
 
+async function lerAvulsoPermitido(db: Leitor, usuarioId: string, abastecimentoId: string) {
+  const avulso = await lerAvulso(db, abastecimentoId)
+  const bases = await basesDoUsuario(db, usuarioId)
+  if (!bases.some((item) => item.id === avulso.baseId)) throw new RegistroInvalido('operação não permitida', true)
+  return avulso
+}
+
+const selecionarViagens = (db: Leitor) =>
+  db
+    .select({
+      id: viagem.id,
+      dataSaida: viagem.dataSaida,
+      dataChegada: viagem.dataChegada,
+      rotaId: viagem.rotaId,
+      rota: rota.nome,
+      motorista: colaborador.nome,
+      placa: veiculo.placa,
+      veiculoId: viagem.veiculoId,
+    })
+    .from(viagem)
+    .innerJoin(rota, eq(rota.id, viagem.rotaId))
+    .innerJoin(colaborador, eq(colaborador.id, viagem.motoristaId))
+    .innerJoin(veiculo, eq(veiculo.id, viagem.veiculoId))
+
+/** Cada viagem vista a partir do abastecimento avulso: a que distancia esta e se as paradas cabem. */
+async function compararComAvulso(
+  db: Leitor,
+  avulso: Awaited<ReturnType<typeof lerAvulso>>,
+  viagens: Awaited<ReturnType<typeof selecionarViagens>>,
+): Promise<ViagemProvavel[]> {
+  if (viagens.length === 0) return []
+  const contagem = await db
+    .select({ viagemId: abastecimento.viagemId, paradas: count() })
+    .from(abastecimento)
+    .innerJoin(abastecimentoParada, eq(abastecimentoParada.abastecimentoId, abastecimento.id))
+    .where(and(inArray(abastecimento.viagemId, viagens.map((v) => v.id)), isNull(abastecimento.apagadoEm)))
+    .groupBy(abastecimento.viagemId)
+  const paradasPorViagem = new Map(contagem.map((linha) => [linha.viagemId, linha.paradas]))
+
+  return viagens.map((v) => {
+    const antesDaSaida = diasEntre(v.dataSaida, avulso.data) // positivo: abastecimento antes da saida
+    const depoisDaChegada = diasEntre(avulso.data, v.dataChegada ?? v.dataSaida) // positivo: abastecimento depois da chegada
+    const paradasNaViagem = paradasPorViagem.get(v.id) ?? 0
+    return {
+      id: v.id,
+      data_saida: v.dataSaida,
+      data_chegada: v.dataChegada,
+      rota: v.rota,
+      motorista: v.motorista,
+      veiculo: v.placa,
+      paradas_na_viagem: paradasNaViagem,
+      cabe: paradasNaViagem + avulso.paradas.length <= MAXIMO_DE_PARADAS_NA_VIAGEM,
+      mesma_rota: avulso.rotaId !== null && avulso.rotaId === v.rotaId,
+      mesma_placa: v.veiculoId === avulso.veiculoId,
+      dentro_do_periodo: antesDaSaida <= 0 && depoisDaChegada <= 0,
+      dias_de_distancia: Math.max(antesDaSaida, depoisDaChegada, 0),
+    }
+  })
+}
+
 /**
  * As viagens a que um abastecimento avulso pode pertencer, da mais provavel para a menos:
  * mesma placa e mesma base, com o abastecimento entre a saida e a chegada, ou perto delas
@@ -968,24 +971,8 @@ export async function listarViagensProvaveis(
   usuarioId: string,
   abastecimentoId: string,
 ): Promise<ViagemProvavel[]> {
-  const avulso = await lerAvulso(db, abastecimentoId)
-  const bases = await basesDoUsuario(db, usuarioId)
-  if (!bases.some((item) => item.id === avulso.baseId)) throw new RegistroInvalido('operação não permitida', true)
-
-  const viagens = await db
-    .select({
-      id: viagem.id,
-      dataSaida: viagem.dataSaida,
-      dataChegada: viagem.dataChegada,
-      rotaId: viagem.rotaId,
-      rota: rota.nome,
-      motorista: colaborador.nome,
-      placa: veiculo.placa,
-    })
-    .from(viagem)
-    .innerJoin(rota, eq(rota.id, viagem.rotaId))
-    .innerJoin(colaborador, eq(colaborador.id, viagem.motoristaId))
-    .innerJoin(veiculo, eq(veiculo.id, viagem.veiculoId))
+  const avulso = await lerAvulsoPermitido(db, usuarioId, abastecimentoId)
+  const viagens = await selecionarViagens(db)
     .where(and(
       eq(viagem.veiculoId, avulso.veiculoId),
       eq(viagem.baseId, avulso.baseId),
@@ -994,43 +981,10 @@ export async function listarViagensProvaveis(
       gte(viagem.dataSaida, somarDias(avulso.data, -60)),
       lte(viagem.dataSaida, somarDias(avulso.data, DIAS_ANTES_DA_SAIDA)),
     ))
-  if (viagens.length === 0) return []
-
-  const doAbastecimento = await db
-    .select({ viagemId: abastecimento.viagemId, paradaId: abastecimentoParada.id })
-    .from(abastecimento)
-    .innerJoin(abastecimentoParada, eq(abastecimentoParada.abastecimentoId, abastecimento.id))
-    .where(and(inArray(abastecimento.viagemId, viagens.map((v) => v.id)), isNull(abastecimento.apagadoEm)))
-  const paradasPorViagem = new Map<string, number>()
-  for (const linha of doAbastecimento) {
-    if (linha.viagemId === null) continue
-    paradasPorViagem.set(linha.viagemId, (paradasPorViagem.get(linha.viagemId) ?? 0) + 1)
-  }
-
-  const provaveis: ViagemProvavel[] = []
-  for (const v of viagens) {
-    const fim = v.dataChegada ?? v.dataSaida
-    const antesDaSaida = diasEntre(v.dataSaida, avulso.data) // positivo: abastecimento antes da saida
-    const depoisDaChegada = diasEntre(avulso.data, fim) // positivo: abastecimento depois da chegada
-    if (antesDaSaida > DIAS_ANTES_DA_SAIDA || depoisDaChegada > DIAS_DEPOIS_DA_CHEGADA) continue
-    const dentro = antesDaSaida <= 0 && depoisDaChegada <= 0
-    const paradasNaViagem = paradasPorViagem.get(v.id) ?? 0
-    provaveis.push({
-      id: v.id,
-      data_saida: v.dataSaida,
-      data_chegada: v.dataChegada,
-      rota: v.rota,
-      motorista: v.motorista,
-      veiculo: v.placa,
-      paradas_na_viagem: paradasNaViagem,
-      cabe: paradasNaViagem + avulso.paradas.length <= MAXIMO_DE_PARADAS_NA_VIAGEM,
-      mesma_rota: avulso.rotaId !== null && avulso.rotaId === v.rotaId,
-      mesma_placa: true,
-      dentro_do_periodo: dentro,
-      dias_de_distancia: dentro ? 0 : Math.max(antesDaSaida, depoisDaChegada, 0),
-    })
-  }
-  return provaveis
+  return (await compararComAvulso(db, avulso, viagens.filter((v) =>
+    diasEntre(v.dataSaida, avulso.data) <= DIAS_ANTES_DA_SAIDA &&
+    diasEntre(avulso.data, v.dataChegada ?? v.dataSaida) <= DIAS_DEPOIS_DA_CHEGADA
+  )))
     .sort((a, b) =>
       Number(b.dentro_do_periodo) - Number(a.dentro_do_periodo) ||
       Number(b.mesma_rota) - Number(a.mesma_rota) ||
@@ -1053,27 +1007,10 @@ export async function listarViagensParaEscolher(
   abastecimentoId: string,
   filtro: { todasAsPlacas?: boolean; busca?: string } = {},
 ): Promise<ViagemProvavel[]> {
-  const avulso = await lerAvulso(db, abastecimentoId)
-  const bases = await basesDoUsuario(db, usuarioId)
-  if (!bases.some((item) => item.id === avulso.baseId)) throw new RegistroInvalido('operação não permitida', true)
-
+  const avulso = await lerAvulsoPermitido(db, usuarioId, abastecimentoId)
   const condicoes = [eq(viagem.baseId, avulso.baseId), isNull(viagem.apagadoEm)]
   if (!filtro.todasAsPlacas) condicoes.push(eq(viagem.veiculoId, avulso.veiculoId))
-  const lidas = await db
-    .select({
-      id: viagem.id,
-      dataSaida: viagem.dataSaida,
-      dataChegada: viagem.dataChegada,
-      rotaId: viagem.rotaId,
-      rota: rota.nome,
-      motorista: colaborador.nome,
-      placa: veiculo.placa,
-      veiculoId: viagem.veiculoId,
-    })
-    .from(viagem)
-    .innerJoin(rota, eq(rota.id, viagem.rotaId))
-    .innerJoin(colaborador, eq(colaborador.id, viagem.motoristaId))
-    .innerJoin(veiculo, eq(veiculo.id, viagem.veiculoId))
+  const lidas = await selecionarViagens(db)
     .where(and(...condicoes))
     .orderBy(desc(viagem.dataSaida), desc(viagem.id))
     .limit(300)
@@ -1086,41 +1023,7 @@ export async function listarViagensParaEscolher(
       return `${v.rota} ${v.motorista} ${v.placa} ${dia}/${mes}`.toLowerCase().includes(alvo)
     })
     .slice(0, 40)
-  if (viagens.length === 0) return []
-
-  const doAbastecimento = await db
-    .select({ viagemId: abastecimento.viagemId, paradaId: abastecimentoParada.id })
-    .from(abastecimento)
-    .innerJoin(abastecimentoParada, eq(abastecimentoParada.abastecimentoId, abastecimento.id))
-    .where(and(inArray(abastecimento.viagemId, viagens.map((v) => v.id)), isNull(abastecimento.apagadoEm)))
-  const paradasPorViagem = new Map<string, number>()
-  for (const linha of doAbastecimento) {
-    if (linha.viagemId === null) continue
-    paradasPorViagem.set(linha.viagemId, (paradasPorViagem.get(linha.viagemId) ?? 0) + 1)
-  }
-
-  return viagens.map((v) => {
-    const fim = v.dataChegada ?? v.dataSaida
-    const antesDaSaida = diasEntre(v.dataSaida, avulso.data)
-    const depoisDaChegada = diasEntre(avulso.data, fim)
-    const dentro = antesDaSaida <= 0 && depoisDaChegada <= 0
-    const paradasNaViagem = paradasPorViagem.get(v.id) ?? 0
-    return {
-      id: v.id,
-      data_saida: v.dataSaida,
-      data_chegada: v.dataChegada,
-      rota: v.rota,
-      motorista: v.motorista,
-      veiculo: v.placa,
-      paradas_na_viagem: paradasNaViagem,
-      cabe: paradasNaViagem + avulso.paradas.length <= MAXIMO_DE_PARADAS_NA_VIAGEM,
-      mesma_rota: avulso.rotaId !== null && avulso.rotaId === v.rotaId,
-      mesma_placa: v.veiculoId === avulso.veiculoId,
-      dentro_do_periodo: dentro,
-      // Aqui a distancia pode ser grande; e so uma informacao, nao um corte.
-      dias_de_distancia: dentro ? 0 : Math.max(antesDaSaida, depoisDaChegada, 0),
-    }
-  })
+  return await compararComAvulso(db, avulso, viagens)
 }
 
 /**

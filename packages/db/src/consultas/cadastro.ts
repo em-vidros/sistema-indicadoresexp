@@ -16,6 +16,7 @@
 import { CAPACIDADES } from '@ind/core'
 import { and, count, eq, inArray, type SQL } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { base, colaborador, pneu, rota, veiculo } from '../schema/cadastro.ts'
 import { abastecimento, viagem } from '../schema/registro.ts'
 import { type BasePermitida, lerPermissao } from './permissao.ts'
@@ -26,12 +27,9 @@ import { type BasePermitida, lerPermissao } from './permissao.ts'
  * listas, porque o formulario desenha o que recebe e lista vazia e outro desenho.
  * Na escrita entram 404 (linha que ele nem enxerga) e 409 (unique do banco).
  */
-export class CadastroInvalido extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 403 | 404 | 409 = 403,
-  ) {
-    super(message)
+export class CadastroInvalido extends Recusa {
+  constructor(message: string, status: Recusa['status'] = 403) {
+    super(message, status)
   }
 }
 

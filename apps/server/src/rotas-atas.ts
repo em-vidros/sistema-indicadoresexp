@@ -1,5 +1,4 @@
 import {
-  AtaInvalida,
   type Db,
   apagarAta,
   anexarPdfAta,
@@ -9,10 +8,12 @@ import {
   listarAtas,
   pdfDaAta,
 } from '@ind/db'
-import { ArquivoId, criarId, type ArmazenamentoArquivo } from '@ind/core'
+import type { ArmazenamentoArquivo } from '@ind/core'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { Data, Hora, mensagemDaEntrada } from './entrada.ts'
+import { erroDoBanco } from './falhas.ts'
+import { LIMITE_PDF, ehPdf, responderPdf, sha256Hex } from './pdf.ts'
 import type { Ambiente } from './portao.ts'
 
 const Texto = z.string().trim().max(500).nullable().optional().default(null)
@@ -49,29 +50,6 @@ const Corpo = z.object({
 })
 
 /**
- * O limite do PDF assinado. Ele e conferido duas vezes: no `Content-Length`,
- * antes de ler o corpo, e no tamanho real do arquivo depois. A primeira e a que
- * importa, porque `formData()` poe o corpo inteiro na memoria do processo.
- */
-const LIMITE_PDF = 4 * 1024 * 1024
-
-/** `%PDF-`. E o que faz de um arquivo um PDF; `arquivo.type` e so o que o cliente disse. */
-const ASSINATURA_PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]
-
-function ehPdf(conteudo: Uint8Array): boolean {
-  return ASSINATURA_PDF.every((byte, indice) => conteudo[indice] === byte)
-}
-
-const hex = (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
-
-function copiarBuffer(conteudo: Uint8Array): ArrayBuffer {
-  const copia = new Uint8Array(new ArrayBuffer(conteudo.byteLength))
-  copia.set(conteudo)
-  return copia.buffer
-}
-
-/**
  * O `numero` da ata e unico dentro da base, e os dois indices que cobram isso
  * (`ata_numero_base_uk` para a ata de base, `ata_numero_empresa_uk` para a da
  * empresa) recusam a repeticao com 23505. Sem esta rede o erro subia cru como
@@ -87,14 +65,8 @@ function copiarBuffer(conteudo: Uint8Array): ArrayBuffer {
 const INDICES_DE_NUMERO = new Set(['ata_numero_base_uk', 'ata_numero_empresa_uk'])
 
 function numeroRepetido(falha: unknown): boolean {
-  // A falha chega embrulhada pelo drizzle; o `PostgresError` fica no `cause`.
-  let atual: unknown = falha
-  while (atual instanceof Error) {
-    const erro = atual as Error & { code?: string; constraint_name?: string }
-    if (erro.code === '23505' && INDICES_DE_NUMERO.has(erro.constraint_name ?? '')) return true
-    atual = erro.cause
-  }
-  return false
+  const erro = erroDoBanco(falha)
+  return erro?.code === '23505' && INDICES_DE_NUMERO.has(erro.constraint ?? '')
 }
 
 const NUMERO_REPETIDO = 'já existe uma ata com esse número; escolha outro'
@@ -111,7 +83,6 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
     try {
       return c.json(await criarAta(db, c.get('usuarioId'), entrada.data), 201)
     } catch (falha) {
-      if (falha instanceof AtaInvalida) return c.json({ erro: falha.message }, falha.status)
       if (numeroRepetido(falha)) return c.json({ erro: NUMERO_REPETIDO }, 409)
       throw falha
     }
@@ -126,7 +97,6 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
     try {
       return c.json(await atualizarAta(db, c.get('usuarioId'), id.data, entrada.data))
     } catch (falha) {
-      if (falha instanceof AtaInvalida) return c.json({ erro: falha.message }, falha.status)
       if (numeroRepetido(falha)) return c.json({ erro: NUMERO_REPETIDO }, 409)
       throw falha
     }
@@ -134,13 +104,8 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
   rotas.delete('/atas/:id', async (c) => {
     const id = z.string().uuid().safeParse(c.req.param('id'))
     if (!id.success) return c.json({ erro: 'entrada invalida' }, 400)
-    try {
-      const apagou = await apagarAta(db, c.get('usuarioId'), id.data)
-      return apagou ? c.body(null, 204) : c.json({ erro: 'ata inexistente' }, 404)
-    } catch (falha) {
-      if (falha instanceof AtaInvalida) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    const apagou = await apagarAta(db, c.get('usuarioId'), id.data)
+    return apagou ? c.body(null, 204) : c.json({ erro: 'ata inexistente' }, 404)
   })
   rotas.post('/atas/:id/pdf', async (c) => {
     const ataId = z.string().uuid().safeParse(c.req.param('id'))
@@ -162,14 +127,14 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
       return c.json({ erro: 'PDF invalido ou maior que 4 MB' }, 400)
     }
 
-    const id = criarId(ArquivoId, crypto.randomUUID())
+    const id = crypto.randomUUID()
     const conteudo = new Uint8Array(await arquivo.arrayBuffer())
     // `arquivo.type` e o que o cliente escreveu no multipart, e ele escreve o que
     // quiser. Os primeiros bytes sao do arquivo, entao a pergunta e feita a eles;
     // o mime gravado passa a ser o constante, e nao o declarado.
     if (!ehPdf(conteudo)) return c.json({ erro: 'PDF invalido ou maior que 4 MB' }, 400)
     const mime = 'application/pdf'
-    const sha256 = hex(await crypto.subtle.digest('SHA-256', conteudo))
+    const sha256 = sha256Hex(conteudo)
     const guardado = await arquivos.guardar({ id, nomeOriginal: arquivo.name, mime, conteudo })
     try {
       const antigo = await anexarPdfAta(db, c.get('usuarioId'), ataId.data, {
@@ -192,7 +157,6 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
       return c.json({ id, sha256 }, 201)
     } catch (falha) {
       await arquivos.apagar(guardado.caminho).catch(() => {})
-      if (falha instanceof AtaInvalida) return c.json({ erro: falha.message }, falha.status)
       throw falha
     }
   })
@@ -203,12 +167,7 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
     if (!metadado) return c.json({ erro: 'PDF inexistente' }, 404)
     const conteudo = await arquivos.ler(metadado.caminho)
     if (!conteudo) return c.json({ erro: 'PDF inexistente' }, 404)
-    return new Response(new Blob([copiarBuffer(conteudo)], { type: 'application/pdf' }), {
-      headers: {
-        'content-type': 'application/pdf',
-        'content-disposition': `inline; filename="${metadado.nomeOriginal.replace(/["\\\r\n]/g, '')}"`,
-      },
-    })
+    return responderPdf(conteudo, metadado.nomeOriginal)
   })
   return rotas
 }

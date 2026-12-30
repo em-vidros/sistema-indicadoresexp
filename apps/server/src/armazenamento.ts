@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import type { ArmazenamentoArquivo, NovoArquivo } from '@ind/core'
 import { del, get, put } from '@vercel/blob'
 import { mkdir, unlink } from 'node:fs/promises'
@@ -63,6 +64,6 @@ class ArquivosLocais implements ArmazenamentoArquivo {
 
 export function armazenamentoDoAmbiente(): ArmazenamentoArquivo {
   if (process.env['VERCEL']) return new ArquivosVercel()
-  const padrao = new URL('../../../var/arquivos/', import.meta.url).pathname
+  const padrao = fileURLToPath(new URL('../../../var/arquivos/', import.meta.url))
   return new ArquivosLocais(resolve(process.env['ARQUIVOS_DIR']?.trim() || padrao))
 }

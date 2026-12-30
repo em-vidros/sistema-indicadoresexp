@@ -7,6 +7,7 @@
  * uma seria uma copia para esquecer de corrigir.
  */
 import { resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const TIPOS: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -83,5 +84,5 @@ export function extensaoDe(caminho: string): string {
  */
 export function pastaDeConteudo(relativoAoProjeto: string, padraoLocal: URL): string {
   if (process.env['VERCEL']) return resolve(process.cwd(), relativoAoProjeto)
-  return resolve(padraoLocal.pathname)
+  return fileURLToPath(padraoLocal).replace(/[\\/]$/, '')
 }

@@ -1,6 +1,5 @@
-import { ArquivoId, criarId, type ArmazenamentoArquivo } from '@ind/core'
+import type { ArmazenamentoArquivo } from '@ind/core'
 import {
-  DocumentoInvalido,
   type Db,
   arquivoDoDocumento,
   catalogoDocumentos,
@@ -9,7 +8,9 @@ import {
 } from '@ind/db'
 import { Hono } from 'hono'
 import { DataOuNula, mensagemDaEntrada } from './entrada.ts'
+import { confereEtiqueta } from './etiqueta.ts'
 import { z } from 'zod'
+import { LIMITE_PDF, ehPdf, responderPdf, sha256Hex } from './pdf.ts'
 import type { Ambiente } from './portao.ts'
 
 /** O que o CHECK `documento_fonte_ck` chama de link absoluto. */
@@ -89,26 +90,8 @@ const Dados = z
     proibir('contatoEmergencia', ['apolice'])
   })
 
-const LIMITE = 4 * 1024 * 1024
 /** Fronteiras, cabecalhos de parte e o campo `dados` do multipart. */
 const ENVELOPE = 64 * 1024
-/** '%PDF-', que e como todo PDF comeca. */
-const ASSINATURA_PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]
-
-function copiarBuffer(conteudo: Uint8Array): ArrayBuffer {
-  const copia = new Uint8Array(new ArrayBuffer(conteudo.byteLength))
-  copia.set(conteudo)
-  return copia.buffer
-}
-
-const hex = (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
-
-/** O `type` do multipart e o que o cliente declarou. Os primeiros bytes, nao. */
-async function ehPdf(arquivo: File): Promise<boolean> {
-  const inicio = new Uint8Array(await arquivo.slice(0, ASSINATURA_PDF.length).arrayBuffer())
-  return ASSINATURA_PDF.every((byte, indice) => inicio[indice] === byte)
-}
 
 export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente> {
   const rotas = new Hono<Ambiente>()
@@ -116,30 +99,20 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
     c.json(await catalogoDocumentos(db, c.get('usuarioId'))),
   )
   rotas.get('/documentos', async (c) => {
-    try {
-      return c.json(await listarDocumentos(db, c.get('usuarioId')))
-    } catch (falha) {
-      if (falha instanceof DocumentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    return c.json(await listarDocumentos(db, c.get('usuarioId')))
   })
   rotas.post('/documentos/dados', async (c) => {
     const entrada = Dados.safeParse(await c.req.json().catch(() => null))
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada inválida') }, 400)
     }
-    try {
-      return c.json(await gravarDocumento(db, c.get('usuarioId'), entrada.data, null), 201)
-    } catch (falha) {
-      if (falha instanceof DocumentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    return c.json(await gravarDocumento(db, c.get('usuarioId'), entrada.data, null), 201)
   })
   rotas.post('/documentos', async (c) => {
     // Antes do `formData()`, que buferiza o corpo inteiro na memoria: um POST de
     // 500 MB era lido por completo so para ser recusado depois com 400.
     const anunciado = Number(c.req.header('content-length') ?? Number.NaN)
-    if (Number.isFinite(anunciado) && anunciado > LIMITE + ENVELOPE) {
+    if (Number.isFinite(anunciado) && anunciado > LIMITE_PDF + ENVELOPE) {
       return c.json({ erro: 'arquivo maior que 4 MB' }, 413)
     }
     const formulario = await c.req.formData().catch(() => null)
@@ -156,11 +129,11 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
     const entrada = Dados.safeParse(decodificado)
     if (!entrada.success || !(arquivo instanceof File)) return c.json({ erro: 'entrada inválida' }, 400)
     // Quem nao anunciou o tamanho ainda para aqui, so que depois de ler.
-    if (arquivo.size > LIMITE) return c.json({ erro: 'arquivo maior que 4 MB' }, 413)
-    if (!(await ehPdf(arquivo))) return c.json({ erro: 'arquivo não é PDF' }, 400)
-
-    const id = criarId(ArquivoId, crypto.randomUUID())
+    if (arquivo.size > LIMITE_PDF) return c.json({ erro: 'arquivo maior que 4 MB' }, 413)
     const conteudo = new Uint8Array(await arquivo.arrayBuffer())
+    if (!ehPdf(conteudo)) return c.json({ erro: 'arquivo não é PDF' }, 400)
+
+    const id = crypto.randomUUID()
     const guardado = await arquivos.guardar({ id, nomeOriginal: arquivo.name, mime: 'application/pdf', conteudo })
     try {
       const salvo = await gravarDocumento(db, c.get('usuarioId'), entrada.data, {
@@ -169,7 +142,7 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
         mime: 'application/pdf',
         tamanho: arquivo.size,
         caminho: guardado.caminho,
-        sha256: hex(await crypto.subtle.digest('SHA-256', conteudo)),
+        sha256: sha256Hex(conteudo),
       })
       // A transacao ja fechou e a linha do documento ja aponta para o PDF novo.
       // Apagar o antigo e faxina, e o `catch` abaixo apaga o arquivo NOVO: se a
@@ -190,7 +163,6 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
       // certo. O `.catch` so impede que a falha da limpeza vire 500 por cima do
       // 400 que o cliente precisa ler.
       await arquivos.apagar(guardado.caminho).catch(() => {})
-      if (falha instanceof DocumentoInvalido) return c.json({ erro: falha.message }, falha.status)
       throw falha
     }
   })
@@ -201,43 +173,23 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada inválida') }, 400)
     }
-    try {
-      return c.json(await gravarDocumento(db, c.get('usuarioId'), entrada.data, null, id.data))
-    } catch (falha) {
-      if (falha instanceof DocumentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    return c.json(await gravarDocumento(db, c.get('usuarioId'), entrada.data, null, id.data))
   })
   rotas.get('/documentos/:id/arquivo', async (c) => {
     const id = z.string().uuid().safeParse(c.req.param('id'))
     if (!id.success) return c.json({ erro: 'entrada inválida' }, 400)
     let metadado: Awaited<ReturnType<typeof arquivoDoDocumento>>
-    try {
-      metadado = await arquivoDoDocumento(db, c.get('usuarioId'), id.data)
-    } catch (falha) {
-      if (falha instanceof DocumentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    metadado = await arquivoDoDocumento(db, c.get('usuarioId'), id.data)
     if (!metadado) return c.json({ erro: 'arquivo inexistente' }, 404)
     // Validacao, e nao janela de frescor: reenviar um PDF mantem o id do documento,
     // entao `max-age` serviria o arquivo velho ate a janela vencer. O sha256 ja esta
     // gravado desde o upload, entao o 304 sai sem tocar no armazenamento.
     const etag = `"${metadado.sha256}"`
     const comuns = { 'cache-control': 'private, no-cache', etag }
-    if (c.req.header('if-none-match') === etag) return new Response(null, { status: 304, headers: comuns })
+    if (confereEtiqueta(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers: comuns })
     const conteudo = await arquivos.ler(metadado.caminho)
     if (!conteudo) return c.json({ erro: 'arquivo inexistente' }, 404)
-    // O tipo e literal, e nao o `mime` da linha do banco: aquele valor veio do
-    // `type` que o cliente declarou no multipart, e ecoar o que o cliente mandou e
-    // o que transforma upload em XSS. `nosniff` fecha o palpite do navegador.
-    return new Response(new Blob([copiarBuffer(conteudo)], { type: 'application/pdf' }), {
-      headers: {
-        ...comuns,
-        'content-type': 'application/pdf',
-        'x-content-type-options': 'nosniff',
-        'content-disposition': `inline; filename="${metadado.nomeOriginal.replace(/["\\\r\n]/g, '')}"`,
-      },
-    })
+    return responderPdf(conteudo, metadado.nomeOriginal, comuns)
   })
   return rotas
 }

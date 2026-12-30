@@ -14,23 +14,24 @@ import { describe, expect, test } from 'bun:test'
 import { opcional } from '@ind/db'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { relative, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { dentroDe } from '../src/arquivos.ts'
 import { cookieDaLivia, pedir } from './ajuda.ts'
 
 const RAIZ = resolve('/tmp/docs')
 
 /** A mesma raiz que `documentos.ts` calcula, do mesmo jeito e do mesmo env. */
-const PADRAO_DOCS = new URL('../../../docs/', import.meta.url).pathname
+const PADRAO_DOCS = fileURLToPath(new URL('../../../docs/', import.meta.url))
 const RAIZ_DOCS = resolve(opcional('DOCS_DIR', PADRAO_DOCS).trim() || PADRAO_DOCS)
 
 describe('a contencao de caminho, sozinha', () => {
   test('nome simples fica dentro', () => {
-    expect(dentroDe(RAIZ, 'apolice-PTV0006.pdf')).toBe(`${RAIZ}/apolice-PTV0006.pdf`)
+    expect(dentroDe(RAIZ, 'apolice-PTV0006.pdf')).toBe(join(RAIZ, 'apolice-PTV0006.pdf'))
   })
 
   test('subpasta fica dentro', () => {
-    expect(dentroDe(RAIZ, 'planos/app-funcional.md')).toBe(`${RAIZ}/planos/app-funcional.md`)
+    expect(dentroDe(RAIZ, 'planos/app-funcional.md')).toBe(join(RAIZ, 'planos/app-funcional.md'))
   })
 
   test.each([['../.env'], ['../../etc/passwd'], ['planos/../../.env'], ['..'], ['a/b/../../../fora.pdf']])(
@@ -41,11 +42,11 @@ describe('a contencao de caminho, sozinha', () => {
   )
 
   test('caminho absoluto nao vence a raiz', () => {
-    expect(dentroDe(RAIZ, '/etc/passwd')).toBe(`${RAIZ}/etc/passwd`)
+    expect(dentroDe(RAIZ, '/etc/passwd')).toBe(join(RAIZ, 'etc/passwd'))
   })
 
   test('sobe e volta para dentro continua valendo', () => {
-    expect(dentroDe(RAIZ, 'planos/../apolice-PTV0006.pdf')).toBe(`${RAIZ}/apolice-PTV0006.pdf`)
+    expect(dentroDe(RAIZ, 'planos/../apolice-PTV0006.pdf')).toBe(join(RAIZ, 'apolice-PTV0006.pdf'))
   })
 })
 

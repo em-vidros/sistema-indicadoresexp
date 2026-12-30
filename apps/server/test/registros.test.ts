@@ -1046,7 +1046,7 @@ describe('viagem sem custo: so a rota local aceita', () => {
   })
 
   test('rota que não é local continua recusando custo zero, com a mesma mensagem', async () => {
-    const { status, erro } = await recusa([{ ...viagemRaposa, ...semCusto, data_saida: '2026-09-20' }])
+    const { status, erro } = await recusa([{ ...viagemRaposa, ...semCusto, data_saida: '2026-09-20', data_chegada: '2026-09-20' }])
     expect(status).toBe(400)
     expect(erro).toMatch(/combustível.*diárias/i)
     expect(erro).toMatch(/maior que zero/i)

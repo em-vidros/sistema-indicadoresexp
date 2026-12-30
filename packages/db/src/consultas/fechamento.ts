@@ -10,18 +10,12 @@
  */
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { base } from '../schema/cadastro.ts'
 import { fechamentoMensal } from '../schema/fechamento.ts'
 import { lerPermissao } from './permissao.ts'
 
-export class FechamentoInvalido extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 403 | 404 = 400,
-  ) {
-    super(message)
-  }
-}
+export class FechamentoInvalido extends Recusa {}
 
 export type FechamentoDaBase = { id: string; mes: string; fechadoEm: string; fechadoPor: string | null }
 

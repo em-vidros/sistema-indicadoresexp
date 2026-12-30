@@ -1,97 +1,61 @@
 # sistema-indicadoresexp
 
-Monorepo Bun com workspaces em `apps/*` e `packages/*`. O servidor é `server.ts` na raiz,
-a SPA é `apps/web`, o banco e as consultas ficam em `packages/db`.
+Monorepo Bun. O servidor é `server.ts`, a SPA é `apps/web`, o banco e as consultas são
+`packages/db`.
 
-## Deploy: nunca use a CLI da Vercel
+## Publicar
 
-O deploy de produção é `git push` na `main`. Só isso.
-
-Ninguém aqui precisa de conta na Vercel, de `vercel login`, de token pessoal ou da CLI
-instalada. Se você é um agente trabalhando neste repositório, não peça nenhuma dessas coisas
-a quem está do outro lado. Não rode `vercel`, `vercel deploy`, `vercel link` nem `vercel pull`.
-
-Quem publica é o GitHub Actions, em `.github/workflows/deploy.yml`. Ele usa um token de
-serviço guardado nos secrets do repositório e roda o build na Vercel. Push na `main` vai para
-produção, pull request gera uma URL de preview.
-
-O fluxo completo para publicar uma alteração:
+O deploy de produção é `git push` na `main`, e quem publica é o GitHub Actions
+(`.github/workflows/deploy.yml`). Pull request gera uma URL de preview. A `main` não é
+protegida, então commit direto nela é o caminho normal.
 
 ```
 bun run verificar    # fronteiras, telas, tipos e testes
-git add -A
-git commit -m "..."
-git push
+git add -A && git commit -m "..." && git push
+gh run watch
 ```
 
-Para acompanhar a publicação, `gh run watch` no terminal, ou a aba Actions em
-https://github.com/em-vidros/sistema-indicadoresexp/actions. O deploy leva alguns minutos.
+- Nunca rode a CLI da Vercel (`vercel`, `vercel deploy`, `vercel link`, `vercel pull`) nem peça
+  conta, login ou token dela a ninguém.
+- Push recusado por divergência: `git pull --rebase` e empurre de novo.
+- Deploy quebrado: `gh run view --log-failed`, corrija e empurre. Se o erro for de token ou de
+  projeto, avise o Henrique, porque os secrets `VERCEL_*` são dele.
+- Todo push termina com cinco leituras contra a produção (`verificar/fumaca.sh`). Se elas
+  reprovarem, o deploy já está no ar. Volte pela aba Actions, workflow `rollback`, na `main`, com
+  `acao=voltar`. Depois disso push novo não publica até alguém rodar `acao=religar` com o deploy
+  corrigido.
+- Rollback não desfaz migração. Se a quebra veio dela, o conserto é outra migração.
 
-Se o push falhar por divergência, `git pull --rebase` e empurre de novo. A `main` não é
-protegida, então commit direto nela é o caminho normal.
+## Mudar o banco
 
-## O que fazer quando o deploy quebra
+Altere `packages/db/src/schema`, rode `bun run db:generate` e `bun run db:migrate`, e commite a
+migração junto com o código que a usa. O workflow a aplica na Neon de produção antes de publicar,
+e se ela falhar nada vai ao ar. Não rode `db:migrate` contra produção nem peça isso ao Henrique.
 
-Abra o log do run que falhou (`gh run view --log-failed`). O erro quase sempre é de build,
-não de credencial. Corrija, commite e empurre de novo. Se o log acusar problema de token ou
-de projeto, avise o Henrique: os secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` e `VERCEL_PROJECT_ID`
-são dele e ficam em Settings, Secrets and variables, Actions.
+- Sem Bun na máquina, commite só o schema. O workflow gera a migração e a commita na `main`, então
+  faça `git pull --rebase` antes do próximo commit.
+- A migração roda minutos antes do código novo e precisa funcionar com o que está no ar. Criar
+  tabela, índice ou coluna que aceita nulo ou tem padrão é seguro. Apagar ou renomear vai em dois
+  pushes: o primeiro para de usar, o segundo apaga.
+- Não engula erro de tabela inexistente para contornar migração pendente. No Postgres a consulta
+  que falha aborta a transação inteira, mesmo com o erro tratado no JavaScript.
 
-Todo push na `main` termina com a fumaça (`verificar/fumaca.sh` no mesmo workflow): cinco
-leituras contra a produção, sem senha e sem escrever no banco. Se ela reprovar, o deploy
-já aconteceu, então reprovar não desfaz nada sozinho. O passo seguinte é o rollback em
-um clique: aba Actions, workflow `rollback`, Run workflow na `main`, com `acao=voltar` e
-sem preencher nada para voltar ao deploy anterior imediato. Depois do rollback a Vercel
-desliga a publicação automática, então push novo para de ir ao ar até alguém religar com
-`acao=religar` apontando o deploy corrigido. Rollback não desfaz migração de banco: se a
-quebra veio de migração, o conserto é outra migração.
+## Rodar local
 
-## Migrações de banco
+Copie `.env.example` para `.env.local` e para `.env.test.local`, que é o que o `bun test` lê.
+Suba o Postgres 17 com `bun run banco` (Podman) ou com Docker:
 
-O mesmo workflow aplica as migrações na Neon de produção antes de publicar, a cada push na
-`main`. Ninguém precisa rodar `db:migrate` contra produção, nem pedir isso ao Henrique.
-Se a migração falhar, o deploy não acontece e a produção fica na versão anterior.
+```
+docker run -d --name indicadores-pg -e POSTGRES_USER=indicadores -e POSTGRES_PASSWORD=indicadores_dev -e POSTGRES_DB=indicadores -p 127.0.0.1:5433:5432 postgres:17-alpine
+```
 
-Para mudar o banco: altere o schema em `packages/db/src/schema`, rode `bun run db:generate`,
-aplique no banco local com `bun run db:migrate` e commite a migração junto com o código
-que a usa.
+Para o `bun run dev`, rode uma vez `bun run db:migrate` e `bun run db:seed`. Os testes criam e
+semeiam os próprios bancos e recusam host remoto.
 
-Sem Bun na máquina, pule o `db:generate`: commite o schema alterado e dê push na `main`.
-O workflow de deploy roda o `db:generate`, commita a migração gerada na `main` em nome do
-`github-actions[bot]`, aplica no banco e só então publica. Depois do run, `git pull --rebase`
-antes do próximo commit, porque a `main` ganhou esse commit do bot. Não peça ao Henrique
-para gerar migração. Se o drizzle-kit precisar de confirmação (rename ambíguo de coluna ou
-tabela), o passo falha, o deploy para e a produção fica intacta; aí siga a regra das duas
-etapas abaixo, que evita rename.
+As variáveis de produção ficam na Vercel. Nunca crie um `.env` de produção aqui.
 
-Como a migração entra no banco alguns minutos antes do código novo, ela precisa funcionar
-com o código que ainda está no ar. Criar tabela, criar coluna que aceita nulo ou tem padrão
-e criar índice são seguros. Apagar ou renomear coluna e tabela vai em duas etapas: primeiro
-um push que para de usar, depois outro que apaga.
+## Regras do sistema
 
-Não escreva código que engole erro de tabela inexistente para contornar migração pendente.
-As consultas de gravação rodam dentro de transação, e no Postgres uma consulta que falha
-aborta a transação inteira mesmo com o erro tratado no JavaScript.
-
-## Variáveis de ambiente
-
-As variáveis de produção (`DATABASE_URL` e companhia) estão cadastradas na Vercel e o build
-as recebe de lá. Nenhum `.env` de produção existe neste repositório, e nenhum deve ser criado.
-Para rodar local, copie `.env.example` para `.env.local` e preencha.
-
-Os testes de `bun run verificar` precisam de um Postgres 17 local, porque truncam tabelas.
-Uma trava recusa rodar a suíte contra host remoto. Sem banco local, os testes que usam o
-banco falham por conexão recusada, e isso não é motivo para subir sem eles. Para criar o
-banco local, rode `bun run banco` (Podman) ou o equivalente com Docker:
-`docker run -d --name indicadores-pg -e POSTGRES_USER=indicadores -e POSTGRES_PASSWORD=indicadores_dev -e POSTGRES_DB=indicadores -p 127.0.0.1:5433:5432 postgres:17-alpine`.
-Depois aponte `DATABASE_URL` do `.env.local` e do `.env.test.local` para ele, copie as
-`SENHA_*` do `.env.example` para os dois e rode
-`bun run db:migrate` e `bun run db:seed`. O `bun test` lê o `.env.test.local`, não o
-`.env.local`.
-
-## Comandos
-
-- `bun run dev` sobe o servidor local com watch
-- `bun run build` gera a SPA em `apps/web/dist`
-- `bun run verificar` roda tudo antes do commit
-- `bun run db:migrate` aplica as migrações
+`docs/invariantes.md` lista o que o sistema promete e como cada promessa é conferida. Defeito
+consertado vira teste de propriedade em `propriedades*.test.ts`. Defeito conhecido e ainda aberto
+fica em `contraexemplos.test.ts`.

@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { colaborador } from '../schema/cadastro.ts'
 import {
   integracao,
@@ -74,14 +75,7 @@ export type IntegracaoCompleta = {
  * base, que o operador nem enxerga na lista. Dizer 403 nessa ultima confirmaria
  * que o id existe.
  */
-export class IntegracaoInvalida extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 403 | 404 = 400,
-  ) {
-    super(message)
-  }
-}
+export class IntegracaoInvalida extends Recusa {}
 
 /**
  * A ficha de integracao nao tem base propria: ela herda a do colaborador, que

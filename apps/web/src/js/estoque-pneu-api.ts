@@ -6,7 +6,7 @@
  * O saldo nunca e escrito direto: so a movimentacao (entrada, saida ou ajuste de inventario)
  * o altera. A recusa do servidor chega como `Error` com a frase que a tela mostra.
  */
-type Chamar = typeof fetch
+import { type Chamar, pedirJson } from './pedir.ts'
 
 export type TipoDeMovimento = 'entrada' | 'saida' | 'ajuste'
 
@@ -54,15 +54,6 @@ export type EntradaDeMovimento = {
   readonly motivo: string
   readonly placa: string | null
   readonly observacao: string | null
-}
-
-async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
-  const resposta = await chamar(caminho, init)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return (await resposta.json()) as T
 }
 
 export async function listarEstoque(base: string, chamar: Chamar = fetch): Promise<readonly LinhaDeEstoque[]> {

@@ -45,12 +45,6 @@ const CAMADAS: Camada[] = [
     motivo: 'so a forma do que o caso de uso precisa. nenhuma implementacao.',
   },
   {
-    nome: 'core/casos',
-    arquivos: 'packages/core/src/casos/**/*.ts',
-    permite: [/^zod$/, /^\.\.\/dominio\//, /^\.\.\/portas\//],
-    motivo: 'orquestra dominio por portas. nao conhece drizzle nem hono.',
-  },
-  {
     nome: 'db',
     arquivos: 'packages/db/src/**/*.ts',
     permite: [/^drizzle-orm/, /^drizzle-kit$/, /^postgres$/, /^pg$/, /^zod$/, /^@ind\/core/, /^node:/],

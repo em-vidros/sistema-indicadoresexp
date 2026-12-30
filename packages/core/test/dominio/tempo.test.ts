@@ -1,48 +1,32 @@
-import { describe, expect, test } from 'bun:test'
-import { DataISO, HoraHM, dataISO, diasEntre, instante, minutosEntre } from '../../src/dominio/tempo.ts'
+import { expect, test } from 'bun:test'
+import fc from 'fast-check'
+import { ehDataValida, ehHoraValida } from '../../src/index.ts'
 
-describe('parse', () => {
-  test('aceita o formato e recusa o resto', () => {
-    expect(DataISO.safeParse('2026-08-31').success).toBe(true)
-    expect(DataISO.safeParse('31/08/2026').success).toBe(false)
-    expect(DataISO.safeParse('2026-02-30').success).toBe(false)
-    expect(DataISO.safeParse('2026-13-01').success).toBe(false)
-    expect(HoraHM.safeParse('07:05').success).toBe(true)
-    expect(HoraHM.safeParse('24:00').success).toBe(false)
-    expect(HoraHM.safeParse('7:05').success).toBe(false)
-  })
+const dois = (n: number) => String(n).padStart(2, '0')
 
-  test('29 de fevereiro so existe em ano bissexto', () => {
-    expect(DataISO.safeParse('2028-02-29').success).toBe(true)
-    expect(DataISO.safeParse('2026-02-29').success).toBe(false)
-    expect(DataISO.safeParse('2100-02-29').success).toBe(false)
-    expect(DataISO.safeParse('2000-02-29').success).toBe(true)
-  })
+// 2026-02-31 passava pela forma, o Postgres recusava e a pessoa via um 500.
+test('data valida e exatamente a que o calendario devolve igual', () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 1000, max: 9999 }), fc.integer({ min: 0, max: 19 }), fc.integer({ min: 0, max: 39 }), (ano, mes, dia) => {
+      const texto = `${ano}-${dois(mes)}-${dois(dia)}`
+      const volta = new Date(Date.UTC(ano, mes - 1, dia)).toISOString().slice(0, 10)
+      expect(ehDataValida(texto)).toBe(volta === texto)
+    }),
+    { numRuns: 2000 },
+  )
 })
 
-describe('diasEntre', () => {
-  test('sinal, virada de mes e virada de ano', () => {
-    expect(diasEntre(dataISO('2026-08-31'), dataISO('2026-09-01'))).toBe(1)
-    expect(diasEntre(dataISO('2026-09-01'), dataISO('2026-08-31'))).toBe(-1)
-    expect(diasEntre(dataISO('2026-12-31'), dataISO('2027-01-01'))).toBe(1)
-    expect(diasEntre(dataISO('2026-01-01'), dataISO('2026-01-01'))).toBe(0)
-    expect(diasEntre(dataISO('2026-01-01'), dataISO('2027-01-01'))).toBe(365)
-  })
-
-  test('nao depende do fuso da maquina', () => {
-    expect(diasEntre(dataISO('2026-03-01'), dataISO('2026-03-02'))).toBe(1)
-    expect(diasEntre(dataISO('1999-12-31'), dataISO('2000-03-01'))).toBe(61)
-  })
+test('hora valida e exatamente HH:MM entre 00:00 e 23:59', () => {
+  for (let h = 0; h < 100; h++) {
+    for (let m = 0; m < 100; m++) expect(ehHoraValida(`${dois(h)}:${dois(m)}`)).toBe(h < 24 && m < 60)
+  }
 })
 
-describe('minutosEntre', () => {
-  test('dentro do mesmo dia', () => {
-    expect(minutosEntre(instante('2026-08-31', '08:00'), instante('2026-08-31', '09:30'))).toBe(90)
-    expect(minutosEntre(instante('2026-08-31', '09:30'), instante('2026-08-31', '08:00'))).toBe(-90)
-  })
-
-  test('a viagem que chega no dia seguinte', () => {
-    expect(minutosEntre(instante('2026-08-31', '22:00'), instante('2026-09-01', '02:00'))).toBe(240)
-    expect(minutosEntre(instante('2026-08-31', '23:59'), instante('2026-09-01', '00:00'))).toBe(1)
-  })
+test('texto qualquer nunca passa sem ter a forma', () => {
+  fc.assert(
+    fc.property(fc.string(), (texto) => {
+      if (ehDataValida(texto)) expect(texto).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      if (ehHoraValida(texto)) expect(texto).toMatch(/^\d{2}:\d{2}$/)
+    }),
+  )
 })

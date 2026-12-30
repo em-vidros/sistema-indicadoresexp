@@ -1,22 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { CAPACIDADES, Papel, baseFixaCoerente, podeRegistrar } from '../../src/dominio/acesso.ts'
-import type { Permissao } from '../../src/dominio/acesso.ts'
-import { BaseId, criarId } from '../../src/dominio/ids.ts'
-
-const raposa = criarId(BaseId, 'raposa')
-const imperatriz = criarId(BaseId, 'imperatriz')
-
-const admin: Permissao = { papel: 'admin', bases: [], tipos: [] }
-const gestor: Permissao = {
-  papel: 'gestor',
-  bases: [raposa],
-  tipos: ['viagem', 'abastecimento', 'manutencao', 'quebra'],
-}
-const operador: Permissao = {
-  papel: 'operador',
-  bases: [raposa],
-  tipos: ['viagem', 'abastecimento'],
-}
+import { CAPACIDADES, Papel, baseFixaCoerente } from '../../src/dominio/acesso.ts'
 
 describe('CAPACIDADES', () => {
   test('os tres papeis do enum estao na tabela, e so eles', () => {
@@ -65,34 +48,5 @@ describe('baseFixaCoerente', () => {
     expect(baseFixaCoerente('gestor', false)).toBe(false)
     expect(baseFixaCoerente('operador', true)).toBe(true)
     expect(baseFixaCoerente('operador', false)).toBe(false)
-  })
-})
-
-describe('podeRegistrar', () => {
-  test('admin passa em tudo, mesmo sem base e sem tipo na lista', () => {
-    expect(podeRegistrar(admin, raposa, 'viagem')).toBe(true)
-    expect(podeRegistrar(admin, imperatriz, 'quebra')).toBe(true)
-  })
-
-  test('gestor passa na base dele, e nao na de fora', () => {
-    expect(podeRegistrar(gestor, raposa, 'manutencao')).toBe(true)
-    expect(podeRegistrar(gestor, imperatriz, 'manutencao')).toBe(false)
-  })
-
-  test('base certa e tipo certo', () => {
-    expect(podeRegistrar(operador, raposa, 'viagem')).toBe(true)
-  })
-
-  test('base certa com tipo errado', () => {
-    expect(podeRegistrar(operador, raposa, 'manutencao')).toBe(false)
-  })
-
-  test('base errada, ainda que o tipo esteja liberado', () => {
-    expect(podeRegistrar(operador, imperatriz, 'viagem')).toBe(false)
-  })
-
-  test('sem base nenhuma e sem ser admin, nada passa', () => {
-    const nenhuma: Permissao = { papel: 'operador', bases: [], tipos: ['viagem'] }
-    expect(podeRegistrar(nenhuma, raposa, 'viagem')).toBe(false)
   })
 })

@@ -1,3 +1,5 @@
+import { type Chamar, pedirJson } from './pedir.ts'
+
 export type EntradaIntegracao = {
   colaboradorId: string | null
   nome: string
@@ -53,17 +55,6 @@ export type IntegracaoSalva = {
     feito: boolean
     data: string | null
   }>
-}
-
-type Chamar = typeof fetch
-
-async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
-  const resposta = await chamar(caminho, init)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return (await resposta.json()) as T
 }
 
 export async function obterCatalogoIntegracoes(chamar: Chamar = fetch): Promise<CatalogoIntegracao> {

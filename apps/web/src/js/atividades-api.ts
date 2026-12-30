@@ -7,7 +7,7 @@
  * importacao grava dezenas de linhas no mesmo instante, e o horario como cursor pularia as
  * que empatam.
  */
-type Chamar = typeof fetch
+import { type Chamar, pedirJson } from './pedir.ts'
 
 export type Mudanca = { readonly campo: string; readonly antes: string; readonly depois: string }
 
@@ -43,10 +43,5 @@ export async function listarAtividades(
   if (filtro.tipo) params.set('tipo', filtro.tipo)
   if (filtro.deslocamento) params.set('deslocamento', String(filtro.deslocamento))
   const consulta = params.toString()
-  const resposta = await chamar(`/api/atividades${consulta === '' ? '' : `?${consulta}`}`)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return (await resposta.json()) as PaginaDeAtividades
+  return await pedirJson(`/api/atividades${consulta === '' ? '' : `?${consulta}`}`, {}, chamar)
 }

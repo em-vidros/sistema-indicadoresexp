@@ -5,7 +5,7 @@
  * o catalogo de tipos, e o PUT grava o plano de um veiculo por vez, que e como a
  * tela edita. Quem autoriza e a base do veiculo, na camada de consulta.
  */
-import { RegistroInvalido, type Db, gravarKmAtual, gravarPreventiva, listarPreventiva } from '@ind/db'
+import { type Db, gravarKmAtual, gravarPreventiva, listarPreventiva } from '@ind/db'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ambiente } from './portao.ts'
@@ -47,41 +47,20 @@ export function rotasPreventiva(db: Db): Hono<Ambiente> {
     const veiculoId = z.string().uuid().safeParse(c.req.param('veiculoId'))
     const entrada = CorpoKm.safeParse(await c.req.json().catch(() => null))
     if (!veiculoId.success || !entrada.success) return c.json({ erro: 'entrada inválida' }, 400)
-    try {
-      return c.json(await gravarKmAtual(db, c.get('usuarioId'), veiculoId.data, entrada.data.km))
-    } catch (falha) {
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
-      throw falha
-    }
+    return c.json(await gravarKmAtual(db, c.get('usuarioId'), veiculoId.data, entrada.data.km))
   })
 
   rotas.get('/preventiva', async (c) => {
-    try {
-      return c.json(await listarPreventiva(db, c.get('usuarioId')))
-    } catch (falha) {
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
-      throw falha
-    }
+    return c.json(await listarPreventiva(db, c.get('usuarioId')))
   })
 
   rotas.put('/preventiva/:veiculoId', async (c) => {
     const veiculoId = z.string().uuid().safeParse(c.req.param('veiculoId'))
     const entrada = Corpo.safeParse(await c.req.json().catch(() => null))
     if (!veiculoId.success || !entrada.success) return c.json({ erro: 'entrada inválida' }, 400)
-    try {
-      return c.json(
-        await gravarPreventiva(db, c.get('usuarioId'), veiculoId.data, entrada.data.itens),
-      )
-    } catch (falha) {
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
-      throw falha
-    }
+    return c.json(
+      await gravarPreventiva(db, c.get('usuarioId'), veiculoId.data, entrada.data.itens),
+    )
   })
 
   return rotas

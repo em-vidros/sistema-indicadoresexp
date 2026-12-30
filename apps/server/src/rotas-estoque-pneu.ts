@@ -7,7 +7,6 @@
  * na mesma transacao.
  */
 import {
-  CadastroInvalido,
   type Db,
   MAXIMO_DE_RECAPAGENS,
   MOTIVOS,
@@ -17,7 +16,7 @@ import {
   listarMovimentosDePneu,
   registrarMovimentoDePneu,
 } from '@ind/db'
-import { type Context, Hono } from 'hono'
+import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ambiente } from './portao.ts'
 
@@ -44,28 +43,19 @@ const Movimento = z.object({
   observacao: z.string().trim().max(500).nullable().optional().default(null),
 })
 
-async function responder<T>(c: Context<Ambiente>, consulta: () => Promise<T>, status: 200 | 201 = 200) {
-  try {
-    return c.json(await consulta(), status)
-  } catch (falha) {
-    if (falha instanceof CadastroInvalido) return c.json({ erro: falha.message }, falha.status)
-    throw falha
-  }
-}
-
 export function rotasEstoquePneu(db: Db): Hono<Ambiente> {
   const rotas = new Hono<Ambiente>()
 
   rotas.get('/estoque-pneus', async (c) => {
     const consulta = Consulta.safeParse(c.req.query())
     if (!consulta.success) return c.json({ erro: 'entrada invalida' }, 400)
-    return responder(c, async () => ({ linhas: await listarEstoquePneu(db, c.get('usuarioId'), consulta.data.base) }))
+    return c.json({ linhas: await listarEstoquePneu(db, c.get('usuarioId'), consulta.data.base) })
   })
 
   rotas.get('/estoque-pneus/movimentos', async (c) => {
     const consulta = Consulta.safeParse(c.req.query())
     if (!consulta.success) return c.json({ erro: 'entrada invalida' }, 400)
-    return responder(c, () => listarMovimentosDePneu(db, c.get('usuarioId'), consulta.data))
+    return c.json(await listarMovimentosDePneu(db, c.get('usuarioId'), consulta.data))
   })
 
   rotas.post('/estoque-pneus/movimentos', async (c) => {
@@ -77,7 +67,7 @@ export function rotasEstoquePneu(db: Db): Hono<Ambiente> {
     if (!MOTIVOS[tipo].includes(entrada.data.motivo)) {
       return c.json({ erro: 'Motivo inválido para esta movimentação.' }, 400)
     }
-    return responder(c, () => registrarMovimentoDePneu(db, c.get('usuarioId'), { ...entrada.data, tipo }), 201)
+    return c.json(await registrarMovimentoDePneu(db, c.get('usuarioId'), { ...entrada.data, tipo }), 201)
   })
 
   return rotas

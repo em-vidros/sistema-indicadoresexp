@@ -1,6 +1,5 @@
 import {
   type Db,
-  IntegracaoInvalida,
   atualizarIntegracao,
   catalogoIntegracao,
   criarIntegracao,
@@ -50,13 +49,8 @@ export function rotasIntegracoes(db: Db): Hono<Ambiente> {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
 
-    try {
-      const criada = await criarIntegracao(db, c.get('usuarioId'), entrada.data)
-      return c.json(criada, 201)
-    } catch (falha) {
-      if (falha instanceof IntegracaoInvalida) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    const criada = await criarIntegracao(db, c.get('usuarioId'), entrada.data)
+    return c.json(criada, 201)
   })
 
   rotas.put('/integracoes/:id', async (c) => {
@@ -67,12 +61,7 @@ export function rotasIntegracoes(db: Db): Hono<Ambiente> {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
 
-    try {
-      return c.json(await atualizarIntegracao(db, c.get('usuarioId'), id.data, entrada.data))
-    } catch (falha) {
-      if (falha instanceof IntegracaoInvalida) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    return c.json(await atualizarIntegracao(db, c.get('usuarioId'), id.data, entrada.data))
   })
 
   return rotas

@@ -23,6 +23,8 @@
  * tela, que sabe de que origem a pessoa esta olhando; um modulo de rede nao tem por que
  * ler `window.location`.
  */
+import { type Chamar, fraseDaRecusa } from './pedir.ts'
+
 export type Papel = 'admin' | 'gestor' | 'operador'
 
 /** O par papel e base fixa, do jeito que o CHECK do banco escreve. */
@@ -75,11 +77,8 @@ export class FalhaDeUsuarios extends Error {
   }
 }
 
-type Chamar = typeof fetch
-
 async function recusa(resposta: Response): Promise<FalhaDeUsuarios> {
-  const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-  return new FalhaDeUsuarios(falha?.erro ?? `pedido recusado com ${resposta.status}`, resposta.status)
+  return new FalhaDeUsuarios(await fraseDaRecusa(resposta), resposta.status)
 }
 
 async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {

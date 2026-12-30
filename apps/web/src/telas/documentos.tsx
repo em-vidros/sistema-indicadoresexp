@@ -33,6 +33,7 @@ import {
 import { CloudUpload, Download, FileText, Icone, Information, PencilEdit } from '../geist/icones.tsx'
 import { ComPrevia } from '../geist/previa.tsx'
 import type { Previa } from '../geist/previa.tsx'
+import { alvoDoLink } from '../geist/texto.ts'
 import {
   Badge,
   Botao,
@@ -241,9 +242,6 @@ function enderecoDe(arquivo: Arquivo | null): string {
   return arquivo.temArquivo ? caminhoArquivoDocumento(arquivo.id) : arquivo.linkExterno
 }
 
-/** A mesma divisao que o zod do servidor faz em `LINK_ABSOLUTO` e `CAMINHO_RELATIVO`. */
-const OUTRA_ORIGEM = /^https?:\/\//
-
 /**
  * `enderecoDe` devolve uma string so, e a previa precisa dos dois lados que ela colapsa:
  * o endereco e se aquele endereco entra num iframe.
@@ -255,14 +253,7 @@ function previaDe(arquivo: Arquivo | null, titulo: string, subtitulo?: string): 
   if (arquivo.temArquivo) {
     return { tipo: 'pdf', endereco: caminhoArquivoDocumento(arquivo.id), ...rotulos }
   }
-  const link = arquivo.linkExterno
-  if (OUTRA_ORIGEM.test(link)) return { tipo: 'link', endereco: link, ...rotulos }
-  // Sem a barra na frente o navegador resolve o caminho a partir da rota atual da SPA,
-  // e isso so acerta enquanto a rota tem um segmento so.
-  const caminho = link.startsWith('/') ? link : `/${link}`
-  // A rota `/docs/*` so serve `.pdf` e `.svg`, e o iframe nao tem o que fazer com um
-  // 404: o esqueleto ficaria girando para sempre porque `onLoad` nunca resolve.
-  return { tipo: caminho.toLowerCase().endsWith('.pdf') ? 'pdf' : 'link', endereco: caminho, ...rotulos }
+  return { ...alvoDoLink(arquivo.linkExterno), ...rotulos }
 }
 
 function indexar(documentos: readonly DocumentoSalvo[]): Indice {

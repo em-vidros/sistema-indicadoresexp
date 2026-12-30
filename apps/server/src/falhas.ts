@@ -11,6 +11,7 @@
  * O log leva o codigo, o caminho, o codigo SQLSTATE e o nome da regra, e a mensagem cortada;
  * nunca o corpo do pedido.
  */
+import { Recusa } from '@ind/db'
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 
@@ -144,12 +145,13 @@ export function traduzirFalha(falha: unknown, novoCodigo: () => string = gerarCo
 }
 
 /**
- * O `onError` do app. As rotas que ja tratam seus erros (400, 403, 404 com frase) seguem
- * como antes: so cai aqui o que subiu sem tratamento. Fora de `/api` a resposta continua
+ * O `onError` do app. A `Recusa` do dominio ja traz frase e status, entao as rotas nao
+ * precisam apanha-la: elas so apanham o que tem limpeza ou frase propria a dar. Fora de `/api` a resposta continua
  * sendo o texto simples de sempre, porque ali nao ha quem leia JSON.
  */
 export function responderFalha(falha: Error, c: Context): Response {
   if (falha instanceof HTTPException) return falha.getResponse()
+  if (falha instanceof Recusa) return c.json({ erro: falha.message }, falha.status)
   const traduzida = traduzirFalha(falha)
   // O log nunca leva o corpo do pedido: a mensagem do drizzle traz os parametros da consulta.
   console.error(

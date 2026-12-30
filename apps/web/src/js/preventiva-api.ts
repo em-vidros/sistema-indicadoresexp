@@ -7,6 +7,7 @@
  * tela edita: ela abre a lista da placa, mexe nela e manda de volta. Lista vazia
  * e legitima e quer dizer "removi tudo".
  */
+import { type Chamar, pedirJson } from './pedir.ts'
 export type ItemPreventivo = {
   tipo_preventivo_id: string
   tipo: string
@@ -47,17 +48,6 @@ export type VeiculoPreventivo = {
 export type PlanoPreventivo = {
   tipos: TipoPreventivo[]
   veiculos: VeiculoPreventivo[]
-}
-
-type Chamar = typeof fetch
-
-async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
-  const resposta = await chamar(caminho, init)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return (await resposta.json()) as T
 }
 
 export async function obterPreventiva(chamar: Chamar = fetch): Promise<PlanoPreventivo> {
