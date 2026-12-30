@@ -26,6 +26,7 @@ Cada regra tem um jeito de ser conferida:
 | Um convite tem um vencedor só | Exemplos com 2, 5 e 9 aceites simultâneos |
 | Mês fechado recusa lançamento e reaberto aceita, com um pedido por vez | Propriedade no banco |
 | Destino do login nunca sai do site, e caminho pedido nunca sai da pasta | Propriedade |
+| "Esta semana", "Última semana", "Este mês" e o gráfico contam os dias do calendário local | Propriedade |
 | Número escrito em pt-BR é lido com o mesmo valor | Propriedade |
 | Data e hora aceitas existem no calendário e no relógio | Propriedade e exaustivo |
 
@@ -36,9 +37,6 @@ defeito, e aí perde o `.failing`.
 
 | Regra quebrada | Menor caso | O que a pessoa vê |
 | --- | --- | --- |
-| "Esta semana" conta a semana inteira | Viagem de segunda-feira | No Brasil ela some da visão da semana, porque a data é lida em UTC e vira domingo às 21h |
-| "Este mês" conta o mês inteiro | Viagem do dia 1 | Ela some do mês, pelo mesmo motivo |
-| O gráfico põe a viagem na semana dela | Viagem de segunda-feira | Ela entra na semana anterior |
 | Km rodado nunca é negativo | Saída com 1000 km e chegada com 900 | A viagem mostra -100 km |
 | Mês fechado não recebe lançamento | Fechar o mês enquanto um lançamento está sendo gravado | O lançamento entra no mês fechado |
 | Limpar hoje leva o abastecimento ligado à viagem | Abastecimento do dia seguinte, ligado à viagem | Ele continua na lista, ligado a uma viagem apagada |
