@@ -38,6 +38,7 @@ import simbolo from './em-simbolo.svg'
 import { ArrowUpDown, Icone } from './icones.tsx'
 import { Menu } from './primitivos.tsx'
 import type { ItemDeMenu } from './primitivos.tsx'
+import { iniciaisDe } from './texto.ts'
 import './geist.css'
 
 function sair(): void {
@@ -45,21 +46,6 @@ function sair(): void {
   void fetch('/api/sair', { method: 'POST' }).finally(() => {
     window.location.href = '/entrar.html'
   })
-}
-
-/**
- * Primeira e ultima palavra do nome. Nome de uma palavra so vira as duas primeiras letras.
- *
- * So palavra que comeca por letra conta. O nome da Livia no seed e "Livia (Admin)", e sem
- * este filtro o avatar dela sairia "L(".
- */
-function iniciaisDe(nome: string): string {
-  const palavras = nome.trim().split(/\s+/).filter((p) => /^\p{L}/u.test(p))
-  const primeira = palavras[0]
-  const ultima = palavras[palavras.length - 1]
-  if (primeira === undefined || ultima === undefined) return '·'
-  if (palavras.length === 1) return primeira.slice(0, 2).toUpperCase()
-  return `${primeira[0] ?? ''}${ultima[0] ?? ''}`.toUpperCase()
 }
 
 /** A base em que a pessoa trabalha. O admin nao tem uma, e ve todas. */

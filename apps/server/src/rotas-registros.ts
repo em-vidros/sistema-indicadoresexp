@@ -234,7 +234,7 @@ export function rotasRegistros(db: Db): Hono<Ambiente> {
       basesDaListagem(db, c.get('usuarioId'), base),
       revisaoDosRegistros(db),
     ])
-    const etag = etiquetaDe(ids, revisao)
+    const etag = etiquetaDe(ids.toSorted(), revisao)
     const cabecalhos = { 'cache-control': 'private, no-cache', etag }
     if (confereEtiqueta(c.req.header('if-none-match'), etag)) return c.body(null, 304, cabecalhos)
     return c.json(await listarRegistros(db, ids), 200, cabecalhos)
