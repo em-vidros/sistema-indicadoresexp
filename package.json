@@ -14,10 +14,10 @@
     "dev": "bun --watch server.ts",
     "build": "bun --filter @ind/web build",
     "tipos": "tsc -b",
-    "teste": "bun test",
+    "teste": "bun test --parallel --no-isolate",
     "fronteiras": "bun verificar/fronteiras.ts",
     "telas": "bun run build && bun verificar/publicos.ts",
-    "verificar": "bun run fronteiras && bun run telas && bun run tipos && bun run teste",
+    "verificar": "bun run telas && bun run --parallel fronteiras tipos teste",
     "start": "bun server.ts"
   },
   "devDependencies": {

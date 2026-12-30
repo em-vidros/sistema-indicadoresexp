@@ -18,6 +18,7 @@
 import { CAPACIDADES, type Papel, baseFixaCoerente } from '@ind/core'
 import { and, count, eq, gt, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { base } from '../schema/cadastro.ts'
 import { account, conviteSenha, session, user, usuarioBase, usuarioTipo } from '../schema/auth.ts'
 import type { tipoRegistro } from '../schema/auth.ts'
@@ -106,11 +107,15 @@ export type DepsConta = {
 }
 
 /** Login ou nome de base que nao existe. Culpa de quem chamou, e vira 400 na rota. */
-export class EntradaInvalida extends Error {}
+export class EntradaInvalida extends Recusa {}
 
 /** Login que ja existe. Separado de `EntradaInvalida` porque a rota responde 409,
  * e nao 400: o corpo estava certo, o mundo e que ja tinha aquele nome. */
-export class UsuarioJaExiste extends Error {}
+export class UsuarioJaExiste extends Recusa {
+  constructor(message: string) {
+    super(message, 409)
+  }
+}
 
 /**
  * O enum `tipo_registro` ordena pela ordem em que foi declarado, nao pelo alfabeto.
@@ -442,7 +447,7 @@ async function mapaDeBases(tx: Escritor, nomes: string[]): Promise<Map<string, s
  * o DELETE so falharia no dia em que alguem tivesse lancado registro na tabela
  * esquecida, que e o pior dia para descobrir.
  */
-export async function anularAuditoriaDe(tx: Escritor, usuarioIds: string[]): Promise<void> {
+async function anularAuditoriaDe(tx: Escritor, usuarioIds: string[]): Promise<void> {
   if (usuarioIds.length === 0) return
 
   const tabelas = await tx.execute<{ table_name: string }>(sql`
@@ -466,25 +471,4 @@ export async function anularAuditoriaDe(tx: Escritor, usuarioIds: string[]): Pro
        where criado_por in (${ids}) or atualizado_por in (${ids})
     `)
   }
-}
-
-/**
- * Apaga quem nao esta na lista de logins. E o seed que chama: usuario que saiu de
- * `USUARIOS_INICIAIS` tem que sair do banco tambem, senao a conta continua
- * entrando depois de a pessoa ter sido tirada da lista.
- *
- * Devolve quantos foram apagados.
- */
-export async function apagarUsuariosForaDe(tx: Escritor, logins: string[]): Promise<number> {
-  const emails = logins.map(emailDe)
-  const sobrando = await tx
-    .select({ id: user.id })
-    .from(user)
-    .where(emails.length === 0 ? undefined : notInArray(user.email, emails))
-  if (sobrando.length === 0) return 0
-
-  const ids = sobrando.map((u) => u.id)
-  await anularAuditoriaDe(tx, ids)
-  await tx.delete(user).where(inArray(user.id, ids))
-  return ids.length
 }

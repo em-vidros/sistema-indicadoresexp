@@ -1,8 +1,5 @@
 import {
   type Db,
-  FechamentoInvalido,
-  RegistroAusente,
-  RegistroInvalido,
   apagarRegistro,
   apagarRegistrosDoDia,
   atualizarRegistro,
@@ -231,23 +228,16 @@ function checkViolado(falha: unknown): string | null {
 export function rotasRegistros(db: Db): Hono<Ambiente> {
   const rotas = new Hono<Ambiente>()
   rotas.get('/registros', async (c) => {
-    try {
-      const base = c.req.query('base')
-      // A revisao vem antes dos dados, nunca junto: ver `revisaoDosRegistros`.
-      const [ids, revisao] = await Promise.all([
-        basesDaListagem(db, c.get('usuarioId'), base),
-        revisaoDosRegistros(db),
-      ])
-      const etag = etiquetaDe(ids, revisao)
-      const cabecalhos = { 'cache-control': 'private, no-cache', etag }
-      if (confereEtiqueta(c.req.header('if-none-match'), etag)) return c.body(null, 304, cabecalhos)
-      return c.json(await listarRegistros(db, ids), 200, cabecalhos)
-    } catch (falha) {
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
-      throw falha
-    }
+    const base = c.req.query('base')
+    // A revisao vem antes dos dados, nunca junto: ver `revisaoDosRegistros`.
+    const [ids, revisao] = await Promise.all([
+      basesDaListagem(db, c.get('usuarioId'), base),
+      revisaoDosRegistros(db),
+    ])
+    const etag = etiquetaDe(ids, revisao)
+    const cabecalhos = { 'cache-control': 'private, no-cache', etag }
+    if (confereEtiqueta(c.req.header('if-none-match'), etag)) return c.body(null, 304, cabecalhos)
+    return c.json(await listarRegistros(db, ids), 200, cabecalhos)
   })
   rotas.post('/registros', async (c) => {
     const entrada = Corpo.safeParse(await c.req.json().catch(() => null))
@@ -256,9 +246,6 @@ export function rotasRegistros(db: Db): Hono<Ambiente> {
       const salvas = await salvarRegistros(db, c.get('usuarioId'), entrada.data.registros)
       return c.json(salvas, 201)
     } catch (falha) {
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
       const constraint = checkViolado(falha)
       if (constraint) {
         return c.json({ erro: `o banco recusou o lançamento pela regra ${constraint}; revise os valores enviados` }, 400)
@@ -275,10 +262,6 @@ export function rotasRegistros(db: Db): Hono<Ambiente> {
     try {
       return c.json(await atualizarRegistro(db, c.get('usuarioId'), id.data, entrada.data.registros))
     } catch (falha) {
-      if (falha instanceof RegistroAusente) return c.json({ erro: falha.message }, 404)
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
       const constraint = checkViolado(falha)
       if (constraint) {
         return c.json({ erro: `o banco recusou o lançamento pela regra ${constraint}; revise os valores enviados` }, 400)
@@ -292,16 +275,8 @@ export function rotasRegistros(db: Db): Hono<Ambiente> {
     const tipo = TipoDoRegistro.safeParse(c.req.param('tipo'))
     const id = IdDoRegistro.safeParse(c.req.param('id'))
     if (!tipo.success || !id.success) return c.json({ erro: 'identificador inválido' }, 400)
-    try {
-      await apagarRegistro(db, c.get('usuarioId'), tipo.data, id.data)
-      return c.body(null, 204)
-    } catch (falha) {
-      if (falha instanceof RegistroAusente) return c.json({ erro: falha.message }, 404)
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
-      throw falha
-    }
+    await apagarRegistro(db, c.get('usuarioId'), tipo.data, id.data)
+    return c.body(null, 204)
   })
 
   /**
@@ -318,16 +293,9 @@ export function rotasRegistros(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada inválida') }, 400)
     }
-    try {
-      return c.json(
-        await apagarRegistrosDoDia(db, c.get('usuarioId'), entrada.data.base, entrada.data.data),
-      )
-    } catch (falha) {
-      if (falha instanceof RegistroInvalido) {
-        return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)
-      }
-      throw falha
-    }
+    return c.json(
+      await apagarRegistrosDoDia(db, c.get('usuarioId'), entrada.data.base, entrada.data.data),
+    )
   })
 
   /**
@@ -337,34 +305,19 @@ export function rotasRegistros(db: Db): Hono<Ambiente> {
    * mes a mes.
    */
   rotas.get('/fechamentos', async (c) => {
-    try {
-      return c.json(await listarFechamentos(db, c.get('usuarioId')))
-    } catch (falha) {
-      if (falha instanceof FechamentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    return c.json(await listarFechamentos(db, c.get('usuarioId')))
   })
   rotas.post('/fechamentos', async (c) => {
     const entrada = Fechamento.safeParse(await c.req.json().catch(() => null))
     if (!entrada.success) return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada inválida') }, 400)
-    try {
-      const fechamento = await fecharMes(db, c.get('usuarioId'), entrada.data.base, entrada.data.mes)
-      return c.json(fechamento, 201)
-    } catch (falha) {
-      if (falha instanceof FechamentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    const fechamento = await fecharMes(db, c.get('usuarioId'), entrada.data.base, entrada.data.mes)
+    return c.json(fechamento, 201)
   })
   rotas.delete('/fechamentos/:id', async (c) => {
     const id = IdDoFechamento.safeParse(c.req.param('id'))
     if (!id.success) return c.json({ erro: 'identificador inválido' }, 400)
-    try {
-      await reabrirMes(db, c.get('usuarioId'), id.data)
-      return c.body(null, 204)
-    } catch (falha) {
-      if (falha instanceof FechamentoInvalido) return c.json({ erro: falha.message }, falha.status)
-      throw falha
-    }
+    await reabrirMes(db, c.get('usuarioId'), id.data)
+    return c.body(null, 204)
   })
 
   return rotas

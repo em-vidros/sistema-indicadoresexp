@@ -91,7 +91,7 @@ export const documento = pgTable(
     // fonte nenhuma, e `link_externo = 'javascript:alert(document.cookie)'` entrava
     // inteiro. Quem grava pelo seed ou por importador nao passa pelo zod, e a tela da
     // fase 2 renderiza esse valor num `<a href>`. O CHECK repete, em regex do
-    // Postgres, o mesmo par que o `link` de `dominio/documento.ts` aceita: URL http
+    // Postgres, o que a tela aceita como link: URL http
     // ou https, ou caminho relativo sem espaco e sem esquema, que e o formato dos
     // literais de origem ('docs/manual-atego.pdf', 'docs/pgq-manutencao-2026.pdf').
     // As classes sao POSIX, e nao \s: o drizzle-kit passa o SQL por JSON ao gerar

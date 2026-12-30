@@ -1,3 +1,5 @@
+import { type Chamar, pedirJson } from './pedir.ts'
+
 export type TipoDocumento = 'apolice' | 'crlv' | 'tacografo' | 'cnh' | 'manual' | 'plano_pgq'
 
 export type EntradaDocumento = {
@@ -28,17 +30,6 @@ export type CatalogoDocumentos = {
   bases: Array<{ id: string; nome: string }>
   veiculos: Array<{ id: string; placa: string; modelo: string | null; marca: string | null; ano: string | null; baseId: string }>
   colaboradores: Array<{ id: string; nome: string; cargo: string | null; funcao: string; baseId: string }>
-}
-
-type Chamar = typeof fetch
-
-async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
-  const resposta = await chamar(caminho, init)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return (await resposta.json()) as T
 }
 
 export async function obterCatalogoDocumentos(chamar: Chamar = fetch): Promise<CatalogoDocumentos> {

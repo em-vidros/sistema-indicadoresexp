@@ -18,9 +18,7 @@
 import { ISSUER_SENHA, PROVEDOR_SENHA, type Auth, type Hasher, hasherDe } from '@ind/auth'
 import {
   type Db,
-  EntradaInvalida,
   type MudancaUsuario,
-  UsuarioJaExiste,
   atualizarUsuarios,
   apagarUsuario,
   criarConvite,
@@ -133,21 +131,15 @@ export function rotasUsuarios({ auth, db }: Dependencias): Hono<Ambiente> {
     const entrada = Novo.safeParse(await c.req.json().catch(() => null))
     if (!entrada.success) return c.json({ erro: 'entrada invalida' }, 400)
 
-    try {
-      const { id } = await criarUsuario(db, entrada.data)
-      const convite = await criarConvite(db, id)
-      return c.json(
-        {
-          usuario: entrada.data.usuario,
-          convite: { url: linkDe(convite.token), expiraEm: convite.expiraEm.toISOString() },
-        },
-        201,
-      )
-    } catch (falha) {
-      if (falha instanceof UsuarioJaExiste) return c.json({ erro: falha.message }, 409)
-      if (falha instanceof EntradaInvalida) return c.json({ erro: falha.message }, 400)
-      throw falha
-    }
+    const { id } = await criarUsuario(db, entrada.data)
+    const convite = await criarConvite(db, id)
+    return c.json(
+      {
+        usuario: entrada.data.usuario,
+        convite: { url: linkDe(convite.token), expiraEm: convite.expiraEm.toISOString() },
+      },
+      201,
+    )
   })
 
   rotas.put('/usuarios', async (c) => {
@@ -169,16 +161,8 @@ export function rotasUsuarios({ auth, db }: Dependencias): Hono<Ambiente> {
       })),
     )
 
-    try {
-      const atualizados = await atualizarUsuarios(db, mudancas, CONTA)
-      return c.json({ atualizados })
-    } catch (falha) {
-      // Login errado, base que nao existe, papel em desacordo com a base e sistema
-      // ficando sem admin sao erro de quem pediu, e a transacao ja desfez tudo.
-      // Qualquer outra falha sobe: 500 e a resposta honesta.
-      if (falha instanceof EntradaInvalida) return c.json({ erro: falha.message }, 400)
-      throw falha
-    }
+    const atualizados = await atualizarUsuarios(db, mudancas, CONTA)
+    return c.json({ atualizados })
   })
 
   /**
@@ -212,13 +196,8 @@ export function rotasUsuarios({ auth, db }: Dependencias): Hono<Ambiente> {
     const login = Login.safeParse(c.req.param('login'))
     if (!login.success) return c.json({ erro: 'entrada invalida' }, 400)
 
-    try {
-      await apagarUsuario(db, login.data, c.get('usuarioId'))
-      return c.body(null, 204)
-    } catch (falha) {
-      if (falha instanceof EntradaInvalida) return c.json({ erro: falha.message }, 400)
-      throw falha
-    }
+    await apagarUsuario(db, login.data, c.get('usuarioId'))
+    return c.body(null, 204)
   })
 
   return rotas

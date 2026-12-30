@@ -134,7 +134,7 @@ test('link vazio ou com esquema estranho nao e fonte', async () => {
   expect(erros.map((e) => e?.cause?.constraint_name)).toEqual(recusados.map(() => 'documento_fonte_ck'))
 })
 
-// O mesmo conjunto que o `link` de `dominio/documento.ts` aceita. O caminho relativo
+// O caminho relativo
 // tem que continuar valendo: e o formato dos literais MANUAIS_RAPOSA e PLANOS.
 test('http, https e caminho relativo continuam entrando', async () => {
   const linhas = await emTransacao(async (tx) => {

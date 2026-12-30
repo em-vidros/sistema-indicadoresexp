@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { base, colaborador, veiculo } from '../schema/cadastro.ts'
 import { arquivo, documento, documentoVeiculo } from '../schema/documento.ts'
 import { lerPermissao } from './permissao.ts'
@@ -35,14 +36,7 @@ export type ArquivoNovo = {
  * Corpo malformado e 400; base que o usuario nao tem e 403; documento de outra
  * base, endereçado por id, e 404, para a resposta nao confirmar que o id existe.
  */
-export class DocumentoInvalido extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 403 | 404 = 400,
-  ) {
-    super(message)
-  }
-}
+export class DocumentoInvalido extends Recusa {}
 
 type Leitor = Pick<Db, 'select'>
 

@@ -11,7 +11,6 @@
  * coluna parar de significar o que ele promete.
  */
 import {
-  CadastroInvalido,
   type Db,
   atualizarBase,
   atualizarColaborador,
@@ -28,7 +27,7 @@ import {
   funcaoColaborador,
   statusPneu,
 } from '@ind/db'
-import { type Context, Hono } from 'hono'
+import { Hono } from 'hono'
 import { z } from 'zod'
 import { DataOuNula, TextoOuNulo, mensagemDaEntrada } from './entrada.ts'
 import type { Ambiente } from './portao.ts'
@@ -97,29 +96,11 @@ const BaseSalva = Base.extend({ ativo: z.boolean() })
 
 const Id = z.string().uuid()
 
-/**
- * As onze rotas recusam do mesmo jeito, e a recusa e a parte que nao pode
- * divergir entre elas: um `catch` esquecido em uma vira 500 onde as outras
- * dizem 403.
- */
-async function responder<T>(
-  c: Context<Ambiente>,
-  consulta: () => Promise<T>,
-  status: 200 | 201 = 200,
-): Promise<Response> {
-  try {
-    return c.json(await consulta(), status)
-  } catch (falha) {
-    if (falha instanceof CadastroInvalido) return c.json({ erro: falha.message }, falha.status)
-    throw falha
-  }
-}
-
 export function rotasCadastro(db: Db): Hono<Ambiente> {
   const rotas = new Hono<Ambiente>()
 
   rotas.get('/cadastro', async (c) =>
-    responder(c, () => catalogoCadastro(db, c.get('usuarioId'), c.req.query('todos') === '1')),
+    c.json(await catalogoCadastro(db, c.get('usuarioId'), c.req.query('todos') === '1')),
   )
 
   rotas.post('/cadastro/veiculos', async (c) => {
@@ -127,7 +108,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => criarVeiculo(db, c.get('usuarioId'), entrada.data), 201)
+    return c.json(await criarVeiculo(db, c.get('usuarioId'), entrada.data), 201)
   })
 
   rotas.put('/cadastro/veiculos/:id', async (c) => {
@@ -137,7 +118,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => atualizarVeiculo(db, c.get('usuarioId'), id.data, entrada.data))
+    return c.json(await atualizarVeiculo(db, c.get('usuarioId'), id.data, entrada.data))
   })
 
   rotas.post('/cadastro/colaboradores', async (c) => {
@@ -145,7 +126,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => criarColaborador(db, c.get('usuarioId'), entrada.data), 201)
+    return c.json(await criarColaborador(db, c.get('usuarioId'), entrada.data), 201)
   })
 
   rotas.put('/cadastro/colaboradores/:id', async (c) => {
@@ -155,7 +136,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => atualizarColaborador(db, c.get('usuarioId'), id.data, entrada.data))
+    return c.json(await atualizarColaborador(db, c.get('usuarioId'), id.data, entrada.data))
   })
 
   rotas.post('/cadastro/rotas', async (c) => {
@@ -163,7 +144,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => criarRota(db, c.get('usuarioId'), entrada.data), 201)
+    return c.json(await criarRota(db, c.get('usuarioId'), entrada.data), 201)
   })
 
   rotas.put('/cadastro/rotas/:id', async (c) => {
@@ -173,13 +154,13 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => atualizarRota(db, c.get('usuarioId'), id.data, entrada.data))
+    return c.json(await atualizarRota(db, c.get('usuarioId'), id.data, entrada.data))
   })
 
   rotas.delete('/cadastro/rotas/:id', async (c) => {
     const id = Id.safeParse(c.req.param('id'))
     if (!id.success) return c.json({ erro: 'entrada invalida' }, 400)
-    return responder(c, () => excluirRota(db, c.get('usuarioId'), id.data))
+    return c.json(await excluirRota(db, c.get('usuarioId'), id.data))
   })
 
   rotas.post('/cadastro/bases', async (c) => {
@@ -187,7 +168,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => criarBase(db, c.get('usuarioId'), entrada.data), 201)
+    return c.json(await criarBase(db, c.get('usuarioId'), entrada.data), 201)
   })
 
   rotas.put('/cadastro/bases/:id', async (c) => {
@@ -197,7 +178,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => atualizarBase(db, c.get('usuarioId'), id.data, entrada.data))
+    return c.json(await atualizarBase(db, c.get('usuarioId'), id.data, entrada.data))
   })
 
   rotas.post('/cadastro/pneus', async (c) => {
@@ -205,7 +186,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => criarPneu(db, c.get('usuarioId'), entrada.data), 201)
+    return c.json(await criarPneu(db, c.get('usuarioId'), entrada.data), 201)
   })
 
   rotas.put('/cadastro/pneus/:id', async (c) => {
@@ -215,7 +196,7 @@ export function rotasCadastro(db: Db): Hono<Ambiente> {
     if (!entrada.success) {
       return c.json({ erro: mensagemDaEntrada(entrada.error, 'entrada invalida') }, 400)
     }
-    return responder(c, () => atualizarPneu(db, c.get('usuarioId'), id.data, entrada.data))
+    return c.json(await atualizarPneu(db, c.get('usuarioId'), id.data, entrada.data))
   })
 
   return rotas

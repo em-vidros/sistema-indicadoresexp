@@ -1,18 +1,6 @@
+import { type Chamar, pedir, pedirJson } from './pedir.ts'
+
 export type Registro = Record<string, unknown> & { tipo: string; base: string }
-type Chamar = typeof fetch
-
-async function pedir(caminho: string, init: RequestInit, chamar: Chamar): Promise<Response> {
-  const resposta = await chamar(caminho, init)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return resposta
-}
-
-async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
-  return (await (await pedir(caminho, init, chamar)).json()) as T
-}
 
 export async function listarRegistros(base?: string | null, chamar: Chamar = fetch): Promise<Registro[]> {
   const consulta = base ? `?base=${encodeURIComponent(base)}` : ''

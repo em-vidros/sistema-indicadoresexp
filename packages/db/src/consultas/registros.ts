@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, lt, max, or, sql } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { usuarioTipo } from '../schema/auth.ts'
 import { base, colaborador, rota, veiculo } from '../schema/cadastro.ts'
 import { itemPreventivo, tipoPreventivo } from '../schema/preventiva.ts'
@@ -9,16 +10,16 @@ import { diaMesDe } from './atividades-texto.ts'
 import { mesEstaFechado } from './fechamento.ts'
 import { lerPermissao } from './permissao.ts'
 
-export class RegistroInvalido extends Error {
-  constructor(message: string, readonly proibido = false) {
-    super(message)
+export class RegistroInvalido extends Recusa {
+  constructor(message: string, proibido = false) {
+    super(message, proibido ? 403 : 400)
   }
 }
 
 /** O registro que a tela quer editar nao existe mais, ou ja foi apagado. */
-export class RegistroAusente extends RegistroInvalido {
+export class RegistroAusente extends Recusa {
   constructor() {
-    super('registro não encontrado')
+    super('registro não encontrado', 404)
   }
 }
 
@@ -824,8 +825,7 @@ export async function apagarRegistrosDoDia(
 }
 
 /**
- * As bases do usuario no vocabulario do registro, onde a recusa so tem duas
- * formas e a de 403 e o booleano `proibido`. A leitura em si mora em
+ * As bases do usuario, com a recusa no vocabulario do registro. A leitura mora em
  * `permissao.ts`, que e a mesma para os quatro dominios.
  */
 async function basesDoUsuario(db: Leitor, usuarioId: string) {

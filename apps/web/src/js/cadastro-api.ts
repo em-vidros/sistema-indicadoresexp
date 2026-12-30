@@ -9,6 +9,8 @@
  * Toda recusa chega como `FalhaDeCadastro`, que leva o status junto porque a tela trata
  * 409 e 403 de maneiras diferentes.
  */
+import { type Chamar, fraseDaRecusa } from './pedir.ts'
+
 export type FuncaoColaborador = 'motorista' | 'ajudante' | 'atendimento' | 'logistica'
 
 export type BaseCadastro = {
@@ -131,13 +133,10 @@ export class FalhaDeCadastro extends Error {
   }
 }
 
-type Chamar = typeof fetch
-
 async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
   const resposta = await chamar(caminho, init)
   if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new FalhaDeCadastro(falha?.erro ?? `pedido recusado com ${resposta.status}`, resposta.status)
+    throw new FalhaDeCadastro(await fraseDaRecusa(resposta), resposta.status)
   }
   return (await resposta.json()) as T
 }

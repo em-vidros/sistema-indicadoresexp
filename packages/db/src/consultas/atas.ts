@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm'
 import type { Db } from '../index.ts'
+import { Recusa } from '../recusa.ts'
 import { ata, ataParticipante, ataTopico } from '../schema/ata.ts'
 import { colaborador } from '../schema/cadastro.ts'
 import { arquivo } from '../schema/documento.ts'
@@ -39,19 +40,10 @@ export type AtaCompleta = EntradaAta & {
 }
 
 /**
- * O erro carrega a resposta que a rota deve dar. `RegistroInvalido` usa um
- * booleano `proibido` porque la so existem 400 e 403; aqui a recusa tem tres
- * formas, e a terceira e 404: ata de outra base a operadora nem enxerga, e
+ * Tem tres formas, e a terceira e 404: ata de outra base a operadora nem enxerga, e
  * responder 403 nela ja confirmaria que aquele id existe.
  */
-export class AtaInvalida extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 403 | 404 = 400,
-  ) {
-    super(message)
-  }
-}
+export class AtaInvalida extends Recusa {}
 
 export type MetadadoPdfAta = {
   id: string

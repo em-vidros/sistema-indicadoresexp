@@ -31,6 +31,7 @@ export type Db = ReturnType<typeof criarDb>['db']
 export { schema, URL_BANCO }
 export { exigir, opcional, urlMigracao } from './env.ts'
 export * from './schema/index.ts'
+export * from './recusa.ts'
 export * from './consultas/sessao.ts'
 export * from './consultas/usuarios.ts'
 export * from './consultas/convites.ts'

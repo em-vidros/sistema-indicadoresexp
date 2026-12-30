@@ -303,7 +303,7 @@ export function TituloDeSecao({ titulo, subtitulo, direita }: {
   )
 }
 
-export function Chip({ rotulo, ativo = false, aoClicar }: {
+function Chip({ rotulo, ativo = false, aoClicar }: {
   readonly rotulo: string
   readonly ativo?: boolean
   readonly aoClicar: () => void

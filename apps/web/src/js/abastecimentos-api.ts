@@ -3,7 +3,7 @@
  * O sistema so sugere as viagens; quem liga e a pessoa, e a recusa do servidor (placa
  * diferente, viagem cheia, sem permissao) chega como `Error` com a frase que a tela mostra.
  */
-type Chamar = typeof fetch
+import { type Chamar, pedirJson } from './pedir.ts'
 
 export type ViagemProvavel = {
   readonly id: string
@@ -20,15 +20,6 @@ export type ViagemProvavel = {
   readonly mesma_placa: boolean
   readonly dentro_do_periodo: boolean
   readonly dias_de_distancia: number
-}
-
-async function pedirJson<T>(caminho: string, init: RequestInit, chamar: Chamar): Promise<T> {
-  const resposta = await chamar(caminho, init)
-  if (!resposta.ok) {
-    const falha = (await resposta.json().catch(() => null)) as { erro?: string } | null
-    throw new Error(falha?.erro ?? `pedido recusado com ${resposta.status}`)
-  }
-  return (await resposta.json()) as T
 }
 
 export async function listarViagensProvaveis(

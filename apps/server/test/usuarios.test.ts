@@ -7,12 +7,11 @@
  * gravada no lugar errado, que e exatamente o erro que o `sign-in/email` castiga
  * com um 401 mudo.
  *
- * Estado: estes testes mexem em usuarios que outros arquivos e `verificar/fase-0.sh`
- * usam. Cada teste que estraga alguma coisa devolve dentro dele mesmo, antes de
+ * Estado: estes testes mexem em usuarios que outros arquivos usam. Cada teste que estraga alguma coisa devolve dentro dele mesmo, antes de
  * terminar, e por isso a janela em que o banco fica alterado e de uma requisicao.
  * O `afterAll` continua ali, mas como rede: ele so tem trabalho se um teste morrer
- * no meio, e a senha trocada de um `.env` que ninguem leu e uma reprovacao de
- * `verificar/fase-0.sh` num arquivo que ninguem vai abrir para achar a causa.
+ * no meio, e a senha trocada de um `.env` que ninguem leu e uma reprovacao
+ * num arquivo que ninguem vai abrir para achar a causa.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { ISSUER_SENHA, PROVEDOR_SENHA } from '@ind/auth'
