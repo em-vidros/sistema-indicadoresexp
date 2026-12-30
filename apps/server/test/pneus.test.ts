@@ -176,7 +176,7 @@ describe('cadastro de pneu', () => {
     const resposta = await escrever(
       andreina,
       `pneus/${deImperatriz.id}`,
-      { veiculoId: raposa.id, posicao: POSICOES[0]!, status: 'novo' },
+      { veiculoId: raposa.id, posicao: POSICOES[0]!, status: 'novo', ativo: true },
       'PUT',
     )
     expect(resposta.status).toBe(404)

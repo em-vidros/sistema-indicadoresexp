@@ -127,7 +127,7 @@ describe('ligar o abastecimento avulso a uma viagem', () => {
   })
 
   test('abastecimento longe de qualquer viagem não sugere nada', async () => {
-    const idAvulso = await novoAvulso({ data: '2026-11-28' })
+    const idAvulso = await novoAvulso({ data: '2027-03-28' })
     const lista = (await (await sugestoes(livia, idAvulso)).json()) as { viagens: unknown[] }
     expect(lista.viagens).toEqual([])
   })
@@ -165,7 +165,7 @@ describe('escolher a viagem quando a sugestão não serve, e definir só a rota'
 
   test('abastecimento longe de qualquer viagem: não sugere, mas a lista de escolha mostra a viagem da placa', async () => {
     const idViagem = await novaViagem({ data_saida: '2026-10-05', data_chegada: '2026-10-05' })
-    const idAvulso = await novoAvulso({ data: '2026-11-27' })
+    const idAvulso = await novoAvulso({ data: '2027-03-27' })
     const sugeridas = (await (await sugestoes(livia, idAvulso)).json()) as { viagens: unknown[] }
     expect(sugeridas.viagens).toEqual([])
 

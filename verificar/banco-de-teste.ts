@@ -25,3 +25,14 @@ if (url !== '' && !local && process.env['PERMITIR_TESTE_REMOTO'] !== '1') {
       'Se a intencao for mesmo apagar o banco remoto, repita com PERMITIR_TESTE_REMOTO=1.',
   )
 }
+
+// Cada worker do `bun test --parallel` tem o proprio banco. O import e dinamico porque
+// `@ind/db` le DATABASE_URL na carga, e ela so aponta para o banco certo daqui em diante.
+if (url !== '' && !process.env['BANCO_DE_TESTE']) {
+  const destino = new URL(url)
+  destino.pathname += `_teste_${process.env['JEST_WORKER_ID'] ?? 1}`
+  process.env['DATABASE_URL'] = destino.href
+  process.env['BANCO_DE_TESTE'] = destino.href
+  const { prepararBanco } = await import('./preparar-banco.ts')
+  await prepararBanco(url, destino.href)
+}
