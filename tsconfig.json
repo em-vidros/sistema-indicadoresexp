@@ -10,6 +10,8 @@
     "apps/server/test/**/*.ts",
     "apps/web/*.ts",
     "verificar/**/*.ts",
-    "server.ts"
+    "infra/**/*.ts",
+    "server.ts",
+    "neon.ts"
   ]
 }

@@ -79,8 +79,8 @@ export function extensaoDe(caminho: string): string {
  *
  * Isso resolve o caminho. Nao resolve o conteudo: o arquivo so chega na funcao se o
  * `includeFiles` do `vercel.json` o listar, porque analise estatica nao enxerga
- * caminho montado em string. A fumaca do deploy
- * (`verificar/fumaca.sh`) cobra as telas.
+ * caminho montado em string. Quem prova as duas coisas e `verificar/fase-4.sh`,
+ * contra o deploy.
  */
 export function pastaDeConteudo(relativoAoProjeto: string, padraoLocal: URL): string {
   if (process.env['VERCEL']) return resolve(process.cwd(), relativoAoProjeto)

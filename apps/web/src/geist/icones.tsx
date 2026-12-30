@@ -1,8 +1,10 @@
 /**
- * Os icones do Geist usados no app, tirados do set original.
+ * GERADO por `bun infra/gerar-icones.ts` a partir de `var/design-dashboard/geist-icons.json`.
+ * Nao edite a mao: a proxima geracao desfaz. Para acrescentar um icone, ponha o nome na
+ * lista `USADOS` do gerador e rode de novo.
  *
- * O `<g clip-path>` e o `<defs>` do set original nao estao aqui: o
- * clip era o retangulo do proprio viewBox, que o `<svg>` ja recorta. Sem
+ * O `<g clip-path>` e o `<defs>` do set original nao estao aqui. O gerador confere que o
+ * clip era o retangulo do proprio viewBox, que o `<svg>` ja recorta, e o arranca; sem
  * ele nao ha `id` fixo, e o mesmo icone repetido numa tabela nao colide consigo mesmo.
  *
  * Nao ha prop de cor. O `fill` dos caminhos e `currentColor`, entao quem manda na cor e
@@ -188,6 +190,13 @@ export const LockClosed: Desenho = {
   ),
 }
 
+export const LogoWhatsApp: Desenho = {
+  viewBox: '0 0 16 16',
+  corpo: (
+    <path fill="#25D366" fillRule="evenodd" d="M13.638 2.323A7.87 7.87 0 0 0 8.034 0C3.667 0 .112 3.554.11 7.922c0 1.396.364 2.76 1.058 3.96L.044 15.989l4.2-1.101a7.9 7.9 0 0 0 3.786.964h.004c4.366 0 7.92-3.554 7.922-7.923a7.87 7.87 0 0 0-2.318-5.604zm-5.604 12.19H8.03a6.6 6.6 0 0 1-3.352-.918l-.24-.143-2.493.654.666-2.43-.157-.25a6.57 6.57 0 0 1-1.007-3.504 6.595 6.595 0 0 1 9.11-6.085 6.5 6.5 0 0 1 2.134 1.432 6.55 6.55 0 0 1 1.926 4.659c-.001 3.63-2.955 6.584-6.584 6.584zm3.611-4.932c-.197-.099-1.17-.578-1.352-.644s-.314-.099-.445.1c-.132.198-.512.644-.627.776-.116.132-.231.148-.43.049-.197-.1-.835-.308-1.591-.982a6 6 0 0 1-1.101-1.372c-.116-.198-.013-.305.086-.404.09-.088.198-.23.297-.346.1-.116.132-.199.198-.33.066-.133.033-.248-.016-.347-.05-.1-.445-1.074-.61-1.47-.161-.386-.325-.334-.446-.34a8 8 0 0 0-.38-.007.73.73 0 0 0-.527.248c-.182.198-.693.677-.693 1.651s.709 1.916.808 2.048 1.396 2.132 3.382 2.99c.472.203.84.325 1.128.416.474.151.906.13 1.247.08.38-.058 1.171-.48 1.336-.942.165-.463.165-.86.116-.942-.05-.082-.182-.132-.38-.23z" clipRule="evenodd" />
+  ),
+}
+
 export const MagnifyingGlass: Desenho = {
   viewBox: '0 0 16 16',
   corpo: (
@@ -244,6 +253,13 @@ export const Trash: Desenho = {
   ),
 }
 
+export const UserCheck: Desenho = {
+  viewBox: '0 0 16 16',
+  corpo: (
+    <path fill="currentColor" fillRule="evenodd" d="M5.75 0A3.25 3.25 0 0 0 2.5 3.25v.5A3.25 3.25 0 0 0 5.75 7h.5A3.25 3.25 0 0 0 9.5 3.75v-.5A3.25 3.25 0 0 0 6.25 0zM4 3.25c0-.966.784-1.75 1.75-1.75h.5C7.216 1.5 8 2.284 8 3.25v.5A1.75 1.75 0 0 1 6.25 5.5h-.5A1.75 1.75 0 0 1 4 3.75zm11.81 2.5-.53.53-2.75 2.75a.75.75 0 0 1-1.06 0l-1-1-.53-.53L11 6.44l.53.53.47.47 2.22-2.22.53-.53zM1.5 13.17v1.33h9v-1.33a4.84 4.84 0 0 0-4.33-2.67h-.34a4.84 4.84 0 0 0-4.33 2.67m-1.431-.484A6.34 6.34 0 0 1 5.829 9h.342a6.34 6.34 0 0 1 5.76 3.686l.069.15V16H0v-3.165z" clipRule="evenodd" />
+  ),
+}
+
 export const Users: Desenho = {
   viewBox: '0 0 16 16',
   corpo: (
@@ -279,6 +295,13 @@ export const Dollar: Desenho = {
   ),
 }
 
+export const Box: Desenho = {
+  viewBox: '0 0 16 16',
+  corpo: (
+    <path fill="currentColor" fillRule="evenodd" d="m8 .155.346.18 6.25 3.25.404.21v8.41l-.404.21-6.25 3.25-.346.18-.346-.18-6.25-3.25-.404-.21v-8.41l.404-.21 6.25-3.25zm-5.5 11.14V5.44l4.75 2.375v5.949zm6.25 2.47 4.75-2.47V5.44L8.75 7.816zM8 1.845l4.577 2.38L8 6.514 3.423 4.225z" clipRule="evenodd" />
+  ),
+}
+
 export const Buildings: Desenho = {
   viewBox: '0 0 16 16',
   corpo: (
@@ -297,6 +320,20 @@ export const Copy: Desenho = {
   viewBox: '0 0 16 16',
   corpo: (
     <path fill="currentColor" fillRule="evenodd" d="M2.75.5A1.75 1.75 0 0 0 1 2.25v7.5c0 .966.784 1.75 1.75 1.75H4.5V10H2.75a.25.25 0 0 1-.25-.25v-7.5A.25.25 0 0 1 2.75 2h5.5a.25.25 0 0 1 .25.25V3H10v-.75A1.75 1.75 0 0 0 8.25.5zm5 4A1.75 1.75 0 0 0 6 6.25v7.5c0 .966.784 1.75 1.75 1.75h5.5A1.75 1.75 0 0 0 15 13.75v-7.5a1.75 1.75 0 0 0-1.75-1.75zM7.5 6.25A.25.25 0 0 1 7.75 6h5.5a.25.25 0 0 1 .25.25v7.5a.25.25 0 0 1-.25.25h-5.5a.25.25 0 0 1-.25-.25z" clipRule="evenodd" />
+  ),
+}
+
+export const User: Desenho = {
+  viewBox: '0 0 16 16',
+  corpo: (
+    <path fill="currentColor" fillRule="evenodd" d="M7.75 0A3.25 3.25 0 0 0 4.5 3.25v.5A3.25 3.25 0 0 0 7.75 7h.5a3.25 3.25 0 0 0 3.25-3.25v-.5A3.25 3.25 0 0 0 8.25 0zM6 3.25c0-.966.784-1.75 1.75-1.75h.5c.966 0 1.75.784 1.75 1.75v.5A1.75 1.75 0 0 1 8.25 5.5h-.5A1.75 1.75 0 0 1 6 3.75zM2.5 14.5v-1.33a4.84 4.84 0 0 1 4.33-2.67h2.34a4.85 4.85 0 0 1 4.33 2.67v1.33zM6.83 9a6.34 6.34 0 0 0-5.761 3.686l-.069.15V16h14v-3.165l-.069-.15A6.35 6.35 0 0 0 9.171 9z" clipRule="evenodd" />
+  ),
+}
+
+export const Logout: Desenho = {
+  viewBox: '0 0 16 16',
+  corpo: (
+    <path fill="currentColor" fillRule="evenodd" d="M2.5 13.5h4.25V15H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h4.75v1.5H2.5zm9.94-6.25-1.97-1.97-.53-.53L11 3.69l.53.53 3.074 3.073a1 1 0 0 1 0 1.414L11.53 11.78l-.53.53-1.06-1.06.53-.53 1.97-1.97H5v-1.5z" clipRule="evenodd" />
   ),
 }
 
