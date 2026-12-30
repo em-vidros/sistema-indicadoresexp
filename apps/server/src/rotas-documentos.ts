@@ -1,4 +1,4 @@
-import { ArquivoId, criarId, type ArmazenamentoArquivo } from '@ind/core'
+import type { ArmazenamentoArquivo } from '@ind/core'
 import {
   DocumentoInvalido,
   type Db,
@@ -9,6 +9,7 @@ import {
 } from '@ind/db'
 import { Hono } from 'hono'
 import { DataOuNula, mensagemDaEntrada } from './entrada.ts'
+import { confereEtiqueta } from './etiqueta.ts'
 import { z } from 'zod'
 import type { Ambiente } from './portao.ts'
 
@@ -159,7 +160,7 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
     if (arquivo.size > LIMITE) return c.json({ erro: 'arquivo maior que 4 MB' }, 413)
     if (!(await ehPdf(arquivo))) return c.json({ erro: 'arquivo não é PDF' }, 400)
 
-    const id = criarId(ArquivoId, crypto.randomUUID())
+    const id = crypto.randomUUID()
     const conteudo = new Uint8Array(await arquivo.arrayBuffer())
     const guardado = await arquivos.guardar({ id, nomeOriginal: arquivo.name, mime: 'application/pdf', conteudo })
     try {
@@ -224,7 +225,7 @@ export function rotasDocumentos(db: Db, arquivos: ArmazenamentoArquivo): Hono<Am
     // gravado desde o upload, entao o 304 sai sem tocar no armazenamento.
     const etag = `"${metadado.sha256}"`
     const comuns = { 'cache-control': 'private, no-cache', etag }
-    if (c.req.header('if-none-match') === etag) return new Response(null, { status: 304, headers: comuns })
+    if (confereEtiqueta(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers: comuns })
     const conteudo = await arquivos.ler(metadado.caminho)
     if (!conteudo) return c.json({ erro: 'arquivo inexistente' }, 404)
     // O tipo e literal, e nao o `mime` da linha do banco: aquele valor veio do

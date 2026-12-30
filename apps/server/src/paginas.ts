@@ -2,6 +2,7 @@ import type { Handler } from 'hono'
 import { resolve } from 'node:path'
 import { caminhoPedido, dentroDe, extensaoDe, pastaDeConteudo, tipoDe } from './arquivos.ts'
 import { CAMINHOS_DA_SPA, REDIRECIONADOS } from './caminhos.ts'
+import { PUBLICACAO, confereEtiqueta } from './etiqueta.ts'
 import { PUBLICOS_DE_ASSET, type Ambiente } from './portao.ts'
 
 // `PASTA_WEB_DIST` existe para varios servidores locais lerem builds diferentes ao
@@ -36,7 +37,7 @@ function cacheDe(caminho: string, extensao: string): string {
  * conteudo do `dist/` so muda com ela; local, a hora em que o processo subiu faz o mesmo
  * papel, porque o `dist/` so muda com um build e o servidor sobe depois dele.
  */
-const VERSAO = `"${process.env['VERCEL_DEPLOYMENT_ID'] ?? Date.now().toString(36)}"`
+const VERSAO = `"${PUBLICACAO}"`
 
 async function servir(
   caminho: string,
@@ -50,7 +51,7 @@ async function servir(
     'cache-control': cacheDe(caminho, extensao),
     etag: VERSAO,
   }
-  if (cabecalhos.get('if-none-match') === VERSAO) return new Response(null, { status: 304, headers: comuns })
+  if (confereEtiqueta(cabecalhos.get('if-none-match'), VERSAO)) return new Response(null, { status: 304, headers: comuns })
   return new Response(conteudo, {
     headers: { ...comuns, 'content-type': tipoDe(extensao) },
   })

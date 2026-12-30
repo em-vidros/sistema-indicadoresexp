@@ -6,15 +6,19 @@ import {
   apagarRegistro,
   apagarRegistrosDoDia,
   atualizarRegistro,
+  basesDaListagem,
   fecharMes,
   listarFechamentos,
   listarRegistros,
   reabrirMes,
+  revisaoDosRegistros,
   salvarRegistros,
 } from '@ind/db'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { Data, DataOuNula, HoraOuNula, TextoOuNulo, mensagemDaEntrada } from './entrada.ts'
+import { confereEtiqueta, etiquetaDe } from './etiqueta.ts'
+import { erroDoBanco } from './falhas.ts'
 import type { Ambiente } from './portao.ts'
 
 /**
@@ -220,21 +224,24 @@ const IdDoFechamento = z.string().uuid()
  * o cliente resolve reescrevendo o corpo.
  */
 function checkViolado(falha: unknown): string | null {
-  // A falha chega embrulhada pelo drizzle; o `PostgresError` fica no `cause`.
-  let atual: unknown = falha
-  while (atual instanceof Error) {
-    const erro = atual as Error & { code?: string; constraint_name?: string }
-    if (erro.code === '23514') return erro.constraint_name ?? 'sem nome'
-    atual = erro.cause
-  }
-  return null
+  const erro = erroDoBanco(falha)
+  return erro?.code === '23514' ? (erro.constraint ?? 'sem nome') : null
 }
 
 export function rotasRegistros(db: Db): Hono<Ambiente> {
   const rotas = new Hono<Ambiente>()
   rotas.get('/registros', async (c) => {
     try {
-      return c.json(await listarRegistros(db, c.get('usuarioId'), c.req.query('base')))
+      const base = c.req.query('base')
+      // A revisao vem antes dos dados, nunca junto: ver `revisaoDosRegistros`.
+      const [ids, revisao] = await Promise.all([
+        basesDaListagem(db, c.get('usuarioId'), base),
+        revisaoDosRegistros(db),
+      ])
+      const etag = etiquetaDe(ids, revisao)
+      const cabecalhos = { 'cache-control': 'private, no-cache', etag }
+      if (confereEtiqueta(c.req.header('if-none-match'), etag)) return c.body(null, 304, cabecalhos)
+      return c.json(await listarRegistros(db, ids), 200, cabecalhos)
     } catch (falha) {
       if (falha instanceof RegistroInvalido) {
         return c.json({ erro: falha.message }, falha.proibido ? 403 : 400)

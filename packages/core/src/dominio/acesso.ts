@@ -1,8 +1,4 @@
 import { z } from 'zod'
-import { BaseId } from './ids.ts'
-
-export const TipoRegistro = z.enum(['viagem', 'abastecimento', 'manutencao', 'quebra'])
-export type TipoRegistro = z.infer<typeof TipoRegistro>
 
 /**
  * Tres papeis no lugar do booleano `admin`.
@@ -40,13 +36,6 @@ export const CAPACIDADES: Readonly<Record<Papel, Capacidades>> = {
   operador: { todasAsBases: false, gerenciaUsuarios: false, editaCadastro: false, veGestao: false },
 }
 
-export const Permissao = z.object({
-  papel: Papel,
-  bases: z.array(BaseId).readonly(),
-  tipos: z.array(TipoRegistro).readonly(),
-})
-export type Permissao = z.infer<typeof Permissao>
-
 /**
  * Ver todas as bases e ter base fixa sao o mesmo fato dito ao contrario, e o
  * banco escreve isso no CHECK `user_papel_base_ck`. Aqui a mesma frase em
@@ -59,9 +48,4 @@ export type Permissao = z.infer<typeof Permissao>
  */
 export function baseFixaCoerente(papel: Papel, temBaseFixa: boolean): boolean {
   return CAPACIDADES[papel].todasAsBases !== temBaseFixa
-}
-
-export function podeRegistrar(p: Permissao, base: BaseId, tipo: TipoRegistro): boolean {
-  if (CAPACIDADES[p.papel].todasAsBases) return true
-  return p.bases.includes(base) && p.tipos.includes(tipo)
 }

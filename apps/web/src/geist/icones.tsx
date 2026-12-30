@@ -1,10 +1,8 @@
 /**
- * GERADO por `bun infra/gerar-icones.ts` a partir de `var/design-dashboard/geist-icons.json`.
- * Nao edite a mao: a proxima geracao desfaz. Para acrescentar um icone, ponha o nome na
- * lista `USADOS` do gerador e rode de novo.
+ * Os icones do Geist usados no app, tirados do set original.
  *
- * O `<g clip-path>` e o `<defs>` do set original nao estao aqui. O gerador confere que o
- * clip era o retangulo do proprio viewBox, que o `<svg>` ja recorta, e o arranca; sem
+ * O `<g clip-path>` e o `<defs>` do set original nao estao aqui: o
+ * clip era o retangulo do proprio viewBox, que o `<svg>` ja recorta. Sem
  * ele nao ha `id` fixo, e o mesmo icone repetido numa tabela nao colide consigo mesmo.
  *
  * Nao ha prop de cor. O `fill` dos caminhos e `currentColor`, entao quem manda na cor e

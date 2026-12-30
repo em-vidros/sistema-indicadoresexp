@@ -1,14 +1,3 @@
-import {
-  custoViagem,
-  dataISO,
-  diasOficina,
-  instante,
-  kmRodados,
-  minutosEntre,
-  pctCusto,
-  pctQuebra,
-  valorTotalParada,
-} from '@ind/core/dominio'
 import { afterAll, expect, test } from 'bun:test'
 import { TransactionRollbackError } from 'drizzle-orm'
 import { criarDb } from '../src/index.ts'
@@ -107,12 +96,6 @@ test('viagem concluida: km_rodados, custo_viagem, pct_custo e atraso_min', async
   expect(num(l.pctCusto)).toBe(PCT_CUSTO_ESPERADO)
   expect(l.atrasoMin).toBe(ATRASO_ESPERADO)
 
-  expect(l.kmRodados).toBe(kmRodados(100000, 100850))
-  expect(num(l.custoViagem)).toBe(custoViagem(1200, 300))
-  expect(num(l.pctCusto)).toBe(pctCusto(1500, 45000))
-  expect(l.atrasoMin).toBe(
-    minutosEntre(instante('2026-08-10', '14:00'), instante('2026-08-10', '14:20')),
-  )
 })
 
 test('viagem que chega depois da meia-noite: atraso conta a virada do dia', async () => {
@@ -134,9 +117,6 @@ test('viagem que chega depois da meia-noite: atraso conta a virada do dia', asyn
   })
 
   expect(l.atrasoMin).toBe(ATRASO_VIRADA_ESPERADO)
-  expect(l.atrasoMin).toBe(
-    minutosEntre(instante('2026-08-10', '23:30'), instante('2026-08-11', '00:10')),
-  )
 })
 
 test('viagem adiantada: atraso_min e negativo', async () => {
@@ -158,15 +138,11 @@ test('viagem adiantada: atraso_min e negativo', async () => {
   })
 
   expect(l.atrasoMin).toBe(ATRASO_ADIANTADO_ESPERADO)
-  expect(l.atrasoMin).toBe(
-    minutosEntre(instante('2026-08-10', '14:00'), instante('2026-08-10', '13:45')),
-  )
 })
 
 // O dominio usa `positivo` no `valorCarga`, e o banco aceitava o zero: era o
 // `NULLIF(valor_carga, 0)` do `pct_custo` cobrindo uma linha que nao devia existir.
-// Agora o CHECK recusa a linha, e o NULLIF nunca dispara. A funcao pura continua
-// devolvendo nulo para o zero, porque ela tambem le linha antiga e entrada de tela.
+// Agora o CHECK recusa a linha, e o NULLIF nunca dispara.
 test('viagem com carga zerada nao entra: quem recusa e o viagem_nao_negativo_ck', async () => {
   const zerada = await emTransacao(async (tx) => {
     const ids = await cenario(tx)
@@ -174,7 +150,6 @@ test('viagem com carga zerada nao entra: quem recusa e o viagem_nao_negativo_ck'
   })
 
   expect(zerada?.cause?.constraint_name).toBe('viagem_nao_negativo_ck')
-  expect(pctCusto(1500, 0)).toBeNull()
 })
 
 // O banco nao tem mais o `viagem_custo_ck` (migracao 0016): a rota local (SAO LUIS, lojas)
@@ -199,9 +174,9 @@ test('combustivel e diarias zerados juntos entram no banco, com custo e % zerado
     return linha!
   })
 
-  expect(num(zerada.custoViagem)).toBe(custoViagem(0, 0))
+  expect(num(zerada.custoViagem)).toBe(0)
   expect(num(zerada.pctCusto)).toBe(0)
-  expect(num(umaParcela.custoViagem)).toBe(custoViagem(0, 300))
+  expect(num(umaParcela.custoViagem)).toBe(300)
 })
 
 // `manutencao_saida_ck` existia e o par em `viagem` nao: a linha com saida
@@ -306,8 +281,6 @@ test('viagem em curso e viagem sem km ganho: derivados de chegada sao nulos', as
 
   expect(linhas.map((l) => l.kmRodados)).toEqual([null, null, null])
   expect(linhas[0]!.atrasoMin).toBeNull()
-  expect(kmRodados(100000, 100000)).toBeNull()
-  expect(kmRodados(100000, 99000)).toBeNull()
 })
 
 test('viagem recusa meia chegada e carga negativa', async () => {
@@ -344,9 +317,7 @@ test('abastecimento_parada: valor_total', async () => {
   })
 
   expect(num(l[0]!.valorTotal)).toBe(VALOR_TOTAL_ESPERADO)
-  expect(num(l[0]!.valorTotal)).toBe(valorTotalParada(2.5, 4.111))
   expect(num(l[1]!.valorTotal)).toBe(VALOR_TOTAL_MEIO_ESPERADO)
-  expect(num(l[1]!.valorTotal)).toBe(valorTotalParada(3, 2.675))
 })
 
 test('abastecimento_parada e viagem: o meio exato sobe, igual ao numeric', async () => {
@@ -375,14 +346,11 @@ test('abastecimento_parada e viagem: o meio exato sobe, igual ao numeric', async
 
   // 1.00 L x 1.005 = 1.005 -> 1.01, e nao o 1.00 que o float devolvia.
   expect(num(parada.valorTotal)).toBe(1.01)
-  expect(num(parada.valorTotal)).toBe(valorTotalParada(1, 1.005))
   // As outras linhas de viagem valem 1500.00 redondo, entao trocar o `ROUND(..., 2)`
   // do `custo_viagem` por `ROUND(..., 0)` passava pela suite inteira sem ser pego.
   // Este e o unico custo com centavo que nao some no arredondamento para inteiro.
   expect(num(viagemDoMeio.custoViagem)).toBe(CUSTO_COM_CENTAVO_ESPERADO)
-  expect(num(viagemDoMeio.custoViagem)).toBe(custoViagem(10, 0.05))
   expect(num(viagemDoMeio.pctCusto)).toBe(PCT_CUSTO_MEIO_ESPERADO)
-  expect(num(viagemDoMeio.pctCusto)).toBe(pctCusto(custoViagem(10, 0.05), 1000))
 })
 
 test('manutencao: dias_oficina, status_documental e saida antes da entrada', async () => {
@@ -435,7 +403,6 @@ test('manutencao: dias_oficina, status_documental e saida antes da entrada', asy
   })
 
   expect(linhas[0]!.diasOficina).toBe(DIAS_OFICINA_ESPERADO)
-  expect(linhas[0]!.diasOficina).toBe(diasOficina(dataISO('2026-08-03'), dataISO('2026-08-11')))
   expect(linhas[0]!.statusDocumental).toBe(true)
   expect(linhas[1]!.diasOficina).toBeNull()
   expect(linhas[1]!.statusDocumental).toBe(false)
@@ -467,12 +434,9 @@ test('quebra: pct_quebra, e o expedido zerado nao entra', async () => {
   })
 
   expect(num(linhas[0]!.pctQuebra)).toBe(PCT_QUEBRA_ESPERADO)
-  expect(num(linhas[0]!.pctQuebra)).toBe(pctQuebra(55.5, 4500))
   expect(num(linhas[1]!.pctQuebra)).toBe(0)
   expect(num(linhas[2]!.pctQuebra)).toBe(PCT_QUEBRA_MEIO_ESPERADO)
-  expect(num(linhas[2]!.pctQuebra)).toBe(pctQuebra(10.05, 1000))
   expect(expedidoZero?.cause?.constraint_name).toBe('quebra_nao_negativo_ck')
-  expect(pctQuebra(55.5, 0)).toBeNull()
 })
 
 // `litros` e `positivo` no dominio; `vl_litro` e `naoNegativo`, porque a linha 866
@@ -504,7 +468,7 @@ test('parada: litros zerados nao entram, valor por litro zerado entra', async ()
   })
 
   expect(litrosZero?.cause?.constraint_name).toBe('abastecimento_parada_nao_negativo_ck')
-  expect(num(vlLitroZero.valorTotal)).toBe(valorTotalParada(2.5, 0))
+  expect(num(vlLitroZero.valorTotal)).toBe(0)
 })
 
 afterAll(async () => {

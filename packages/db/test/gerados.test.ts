@@ -11,7 +11,6 @@
  * `status_documental` sao os dois derivados que nasceram de estado ilegal, nao de
  * numero faltando (docs/planos/arquitetura.md, "o que sai do jeito antigo").
  */
-import { instante, minutosEntre } from '@ind/core/dominio'
 import { afterAll, expect, test } from 'bun:test'
 import { TransactionRollbackError } from 'drizzle-orm'
 import { criarDb } from '../src/index.ts'
@@ -107,9 +106,6 @@ test('viagem noturna com data prevista: atraso_min conta a virada do dia', async
   })
 
   expect(l.atrasoMin).toBe(ATRASO_NOTURNO_ESPERADO)
-  expect(l.atrasoMin).toBe(
-    minutosEntre(instante('2026-08-31', '06:00'), instante('2026-09-01', '02:00')),
-  )
 })
 
 test('atraso_min e NULL na viagem que ainda nao chegou, mesmo com previsao completa', async () => {

@@ -9,7 +9,7 @@ import {
   listarAtas,
   pdfDaAta,
 } from '@ind/db'
-import { ArquivoId, criarId, type ArmazenamentoArquivo } from '@ind/core'
+import type { ArmazenamentoArquivo } from '@ind/core'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { Data, Hora, mensagemDaEntrada } from './entrada.ts'
@@ -162,7 +162,7 @@ export function rotasAtas(db: Db, arquivos: ArmazenamentoArquivo): Hono<Ambiente
       return c.json({ erro: 'PDF invalido ou maior que 4 MB' }, 400)
     }
 
-    const id = criarId(ArquivoId, crypto.randomUUID())
+    const id = crypto.randomUUID()
     const conteudo = new Uint8Array(await arquivo.arrayBuffer())
     // `arquivo.type` e o que o cliente escreveu no multipart, e ele escreve o que
     // quiser. Os primeiros bytes sao do arquivo, entao a pergunta e feita a eles;

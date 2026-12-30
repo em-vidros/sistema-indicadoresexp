@@ -2,11 +2,9 @@
  * O `meta_limite_ck` contra o Postgres de verdade. A tabela so tinha a chave
  * primaria, entao o par invertido entrava: com
  * ('custo_carga','menor_melhor', 9, 7), todo valor que passa de 7 ja passou de 9, a
- * faixa amarela do painel some e `avaliarKpi(8, ...)` responde `ok`. Sao quatro
- * linhas vindas do seed, e o CHECK e o unico guarda no caminho de quem nao passa
- * pelo zod, porque o `Limiar` de `dominio/kpi.ts` so cobre o que atravessa o parse.
+ * faixa amarela do painel some. Sao quatro linhas vindas do seed, e o CHECK e o
+ * unico guarda.
  */
-import { avaliarKpi, Limiar } from '@ind/core/dominio'
 import { afterAll, expect, test } from 'bun:test'
 import { TransactionRollbackError, inArray } from 'drizzle-orm'
 import { criarDb } from '../src/index.ts'
@@ -57,13 +55,6 @@ test('par invertido nao entra, nas duas direcoes', async () => {
   expect(menor?.cause?.constraint_name).toBe('meta_limite_ck')
   expect(maior?.cause?.constraint_name).toBe('meta_limite_ck')
 
-  // O dominio ja recusava os dois; o banco e que deixava passar.
-  expect(Limiar.safeParse({ direcao: 'menor_melhor', limiteOk: 9, limiteAtencao: 7 }).success).toBe(
-    false,
-  )
-  expect(
-    Limiar.safeParse({ direcao: 'maior_melhor', limiteOk: 90, limiteAtencao: 95 }).success,
-  ).toBe(false)
 })
 
 test('par na ordem certa entra, com faixa e sem faixa', async () => {
@@ -87,8 +78,6 @@ test('par na ordem certa entra, com faixa e sem faixa', async () => {
   })
 
   expect(linhas).toHaveLength(4)
-  // A faixa amarela que o par invertido apagava.
-  expect(avaliarKpi(8, { direcao: 'menor_melhor', limiteOk: 7, limiteAtencao: 9 })).toBe('atencao')
 })
 
 // Limites iguais sao a fronteira, e o dominio usa `>=` e `<=`: uma faixa amarela de
@@ -103,9 +92,6 @@ test('limites iguais passam nos dois lados', async () => {
   })
 
   expect(linha.limiteAtencao).toBe('2.0000')
-  expect(
-    Limiar.safeParse({ direcao: 'menor_melhor', limiteOk: 2, limiteAtencao: 2 }).success,
-  ).toBe(true)
 })
 
 afterAll(async () => {

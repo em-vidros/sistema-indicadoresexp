@@ -1,6 +1,5 @@
-import type { ArquivoId } from '../dominio/ids.ts'
 export type NovoArquivo = {
-  id: ArquivoId
+  id: string
   nomeOriginal: string
   mime: string
   conteudo: Uint8Array
